@@ -146,7 +146,7 @@ export function Subscription({ live = false }: { live?: boolean }) {
             name: 'Premium',
             description: 'More room for your best work.',
             features: [
-              '300 MB per video · re-encode larger files',
+              '400 MB per video · re-encode larger files',
               '4K maximum resolution',
               '120 FPS maximum frame rate',
               'Unlimited uploads',

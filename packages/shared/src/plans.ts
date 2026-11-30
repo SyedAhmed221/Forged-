@@ -7,12 +7,14 @@ export const premiumPlans = {
 
 export type PremiumPlan = keyof typeof premiumPlans;
 
+export const PREMIUM_INPUT_BYTES = 400_000_000;
+
 export function limitsFor(premium: boolean) {
   return premium
     ? {
         tier: 'premium' as const,
         daily: null,
-        bytes: 300_000_000,
+        bytes: PREMIUM_INPUT_BYTES,
         shortEdge: 2160,
         longEdge: 3840,
         fps: 120,

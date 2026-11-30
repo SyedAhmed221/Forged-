@@ -16,7 +16,7 @@ export async function compressToLimit(
     if (bitrate < 10000)
       throw new AppError(
         'ENCODING_LIMIT',
-        'This video is too long to compress within 300 MB. Please export a shorter video.',
+        `This video is too long to compress within ${limit / 1_000_000} MB. Please export a shorter video.`,
       );
     await exec(
       process.env.FFMPEG_PATH || 'ffmpeg',
@@ -60,7 +60,7 @@ export async function compressToLimit(
   }
   throw new AppError(
     'ENCODING_LIMIT',
-    'The video could not be compressed within 300 MB. Please export a smaller file.',
+    `The video could not be compressed within ${limit / 1_000_000} MB. Please export a smaller file.`,
   );
 }
 const probeSchema = z.object({

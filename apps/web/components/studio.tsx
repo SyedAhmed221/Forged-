@@ -21,6 +21,7 @@ import {
   stages,
   MAX_INPUT_BYTES,
   ENCODER_MAX_BYTES,
+  PREMIUM_INPUT_BYTES,
 } from '@tikquick/shared';
 import { api, authClient } from '../lib/client';
 import { assembleMp4, prepareMp4 } from '../lib/mp4-prefix';
@@ -92,7 +93,7 @@ export function Studio({
   const [pollError, setPollError] = useState('');
   const [id, setId] = useState<string>();
   const [maxSize, setMaxSize] = useState<number | null>(MAX_INPUT_BYTES);
-  const supportsLargeUploads = maxSize === 300_000_000;
+  const supportsLargeUploads = maxSize === PREMIUM_INPUT_BYTES;
   const needsReencoding = supportsLargeUploads && !!file && file.size > maxSize;
   const allowedSize =
     supportsLargeUploads && encoder ? ENCODER_MAX_BYTES : maxSize;
@@ -717,7 +718,7 @@ export function Studio({
                   </strong>
                   <small>
                     {needsReencoding
-                      ? `This file is ${(file.size / 1_000_000).toFixed(1)} MB (${(file.size / 1048576).toFixed(1)} MiB). Premium files above 300 MB (about 286 MiB) need re-encoding. ${encoder ? 'Choose Patch normally to continue.' : 'Turn it on to continue.'}`
+                      ? `This file is ${(file.size / 1_000_000).toFixed(1)} MB (${(file.size / 1048576).toFixed(1)} MiB). Premium files above 400 MB (about 381 MiB) need re-encoding. ${encoder ? 'Choose Patch normally to continue.' : 'Turn it on to continue.'}`
                       : 'Enable only if your video needs compression before patching.'}
                   </small>
                 </label>

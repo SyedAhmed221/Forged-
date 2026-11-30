@@ -45,14 +45,14 @@ export const faqs: FaqItem[] = [
     question: 'Should I turn on re-encoding?',
     answer: [
       'Usually not. Re-encoding is optional and off by default, because the best results come from your original export.',
-      'Turn it on if your file is too large or will not optimise as-is. Premium files above 300 MB need re-encoding, which accepts files up to 1.5 GB.',
+      'Turn it on if your file is too large or will not optimise as-is. Premium files above 400 MB need re-encoding, which accepts files up to 1.5 GB.',
     ],
   },
   {
     question: 'What do the Free and Premium plans include?',
     answer: [
       'Free includes 1 upload per day, with videos up to 70 MB at 1080p and 60 FPS.',
-      'Premium gives you unlimited uploads, videos up to 300 MB (larger with re-encoding), and up to 4K at 120 FPS. Compare plans on the [Subscription](/subscription) page.',
+      'Premium gives you unlimited uploads, videos up to 400 MB (larger with re-encoding), and up to 4K at 120 FPS. Compare plans on the [Subscription](/subscription) page.',
     ],
   },
   {

@@ -128,7 +128,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       throw new AppError(
         'PLAN_LIMIT',
         premium
-          ? 'Premium videos over 300 MB require re-encoding (source limit 1500 MB).'
+          ? 'Premium videos over 400 MB require re-encoding (source limit 1500 MB).'
           : 'Free videos must be 70 MB or smaller.',
       );
     for (const video of input.streams.filter((s) => s.codec_type === 'video')) {

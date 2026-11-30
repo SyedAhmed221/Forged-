@@ -48,7 +48,7 @@ export async function createUpload(request: Request, userId: string) {
         ? 'Free videos must be 70 MB or smaller.'
         : data.use_encoder
           ? 'Re-encoding supports source files up to 1500 MB.'
-          : 'Premium videos over 300 MB require re-encoding. Enable re-encoding and try again.',
+          : 'Premium videos over 400 MB require re-encoding. Enable re-encoding and try again.',
     );
   return transaction(userId, async (db) => {
     await reserveVideo(db, userId, limits.daily);
