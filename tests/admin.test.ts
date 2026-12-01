@@ -204,6 +204,7 @@ describe('Admin CSV export safety', () => {
         priceMinor: 6660,
         catalogPriceMinor: 7400,
         discountMinor: 740,
+        promoCode: 'blazedd',
         downloadCount: 2,
         createdAt: '2026-11-20T12:00:00Z',
         paidAt: '2026-11-20T12:01:00Z',
@@ -211,6 +212,7 @@ describe('Admin CSV export safety', () => {
         isPrivateTest: false,
       },
     ]);
-    expect(packsCsv).toContain('66.60,7.40,2');
+    expect(packsCsv.split('\r\n')[0]).toContain('discount_amount,promo_code,');
+    expect(packsCsv).toContain('66.60,7.40,blazedd,2');
   });
 });

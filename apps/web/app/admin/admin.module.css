@@ -110,6 +110,14 @@
   color: #fff;
 }
 
+.promoFilter {
+  background: #161616;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  padding: 8px 12px;
+}
+
 .searchWrap {
   position: relative;
   display: flex;

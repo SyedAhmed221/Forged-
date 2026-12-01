@@ -34,6 +34,7 @@ export type AdminPackOrderRecord = {
   priceMinor: number;
   catalogPriceMinor: number | null;
   discountMinor: number;
+  promoCode: string | null;
   downloadCount: number;
   createdAt: string | null;
   paidAt: string | null;
@@ -44,6 +45,7 @@ export type AdminPackOrderRecord = {
 export type AdminPacksPayload = {
   configured: boolean;
   error?: string;
+  promoCodesIncomplete?: boolean;
   summary: {
     paidCount: number;
     pendingCount: number;
@@ -110,6 +112,7 @@ export function buildPackOrdersCsv(orders: AdminPackOrderRecord[]): string {
     'currency',
     'amount_paid',
     'discount_amount',
+    'promo_code',
     'downloads',
     'paid_at',
     'created_at',
@@ -125,6 +128,7 @@ export function buildPackOrdersCsv(orders: AdminPackOrderRecord[]): string {
         order.currency,
         (order.priceMinor / 100).toFixed(2),
         (order.discountMinor / 100).toFixed(2),
+        order.promoCode,
         order.downloadCount,
         order.paidAt ?? '',
         order.createdAt ?? '',

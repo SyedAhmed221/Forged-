@@ -27,6 +27,7 @@ export async function packsStripe(
   path: string,
   fields?: Record<string, string>,
   idempotency?: string,
+  signal = AbortSignal.timeout(15000),
 ) {
   if (!/^sk_(test|live)_/.test(key() ?? ''))
     throw new AppError('CLOSED', 'Pack payments are not configured.', 503);
@@ -42,7 +43,7 @@ export async function packsStripe(
     body: fields ? new URLSearchParams(fields) : undefined,
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+    signal,
   });
   if (!response.ok)
     throw new AppError(

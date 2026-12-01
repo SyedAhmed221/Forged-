@@ -97,6 +97,7 @@ export function AdminDashboard() {
     'all' | 'paid' | 'pending' | 'refunded'
   >('all');
   const [packQuery, setPackQuery] = useState('');
+  const [packPromoFilter, setPackPromoFilter] = useState('');
 
   const load = useCallback(async (isRefresh = false) => {
     const auth = authClient();
@@ -180,10 +181,22 @@ export function AdminDashboard() {
     });
   }, [state, planFilter, query]);
 
+  const packPromoCodes = useMemo(() => {
+    if (state.status !== 'ready') return [];
+    return [
+      ...new Set(
+        state.data.packs.orders.flatMap((order) =>
+          order.promoCode ? [order.promoCode] : [],
+        ),
+      ),
+    ].sort();
+  }, [state]);
+
   const filteredOrders = useMemo(() => {
     if (state.status !== 'ready') return [];
     const term = packQuery.trim().toLowerCase();
     return state.data.packs.orders.filter((order: AdminPackOrderRecord) => {
+      if (packPromoFilter && order.promoCode !== packPromoFilter) return false;
       if (packStatusFilter === 'paid' && order.status !== 'paid') return false;
       if (packStatusFilter === 'pending' && order.status !== 'pending')
         return false;
@@ -200,7 +213,7 @@ export function AdminDashboard() {
         order.id.toLowerCase().includes(term)
       );
     });
-  }, [state, packStatusFilter, packQuery]);
+  }, [state, packStatusFilter, packPromoFilter, packQuery]);
 
   if (state.status === 'loading') {
     return (
@@ -587,8 +600,27 @@ export function AdminDashboard() {
                   className={styles.searchInput}
                 />
               </div>
+              <select
+                aria-label="Filter orders by promo code"
+                value={packPromoFilter}
+                onChange={(event) => setPackPromoFilter(event.target.value)}
+                className={styles.promoFilter}
+              >
+                <option value="">All promo codes</option>
+                {packPromoCodes.map((code) => (
+                  <option key={code} value={code}>
+                    {code.toUpperCase()}
+                  </option>
+                ))}
+              </select>
             </div>
 
+            {packs.promoCodesIncomplete && (
+              <p className="muted" role="status">
+                Some promo codes could not be loaded. Refresh before using this
+                list for payouts.
+              </p>
+            )}
             {filteredOrders.length === 0 ? (
               <div className="empty-state">
                 <h3>No matching orders</h3>
@@ -602,6 +634,7 @@ export function AdminDashboard() {
                       <th>Buyer email</th>
                       <th>Product</th>
                       <th>Amount</th>
+                      <th>Promo code</th>
                       <th>Status</th>
                       <th>Downloads</th>
                       <th>Date</th>
@@ -625,6 +658,9 @@ export function AdminDashboard() {
                               {formatMoney(order.discountMinor, order.currency)}
                             </span>
                           )}
+                        </td>
+                        <td className={styles.mono}>
+                          {order.promoCode?.toUpperCase() ?? '—'}
                         </td>
                         <td>
                           <span className={orderBadgeClass(order.status)}>

@@ -1,9 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { AppError } from '@tikquick/shared';
+import { z } from 'zod';
 import { database, rateLimit, user } from './server';
 import { packById } from './packs/catalog';
 import { ownerTestProduct } from './packs/owner-test';
 import { packDb } from './packs/store';
+import { packsStripe } from './packs/stripe';
 import {
   buildPackOrdersCsv,
   buildUsersCsv,
@@ -276,6 +278,66 @@ export async function loadAdminUsers(nowMs = Date.now()) {
   };
 }
 
+const checkoutPage = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      metadata: z.record(z.string(), z.string()).nullable(),
+    }),
+  ),
+  has_more: z.boolean(),
+});
+
+async function loadOrderPromoCodes(orders: AdminPackOrderRecord[]) {
+  const remaining = new Map(
+    orders.flatMap((order) =>
+      order.stripeCheckoutId && !order.isPrivateTest
+        ? [[order.stripeCheckoutId, order] as const]
+        : [],
+    ),
+  );
+  if (!remaining.size) return false;
+  const oldest = Math.min(
+    ...Array.from(remaining.values(), ({ createdAt }) =>
+      createdAt ? Math.floor(Date.parse(createdAt) / 1000) : 0,
+    ),
+  );
+  const query = new URLSearchParams({
+    limit: '100',
+    'created[gte]': String(Math.max(0, oldest - 60)),
+  });
+  const signal = AbortSignal.timeout(8000);
+  try {
+    for (let page = 0; page < 10 && remaining.size; page++) {
+      const { data, has_more } = checkoutPage.parse(
+        await packsStripe(
+          `checkout/sessions?${query}`,
+          undefined,
+          undefined,
+          signal,
+        ),
+      );
+      for (const { id, metadata } of data) {
+        const order = remaining.get(id);
+        if (!order) continue;
+        if (
+          metadata?.application === 'forged-packs' &&
+          metadata.order_id === order.id
+        ) {
+          order.promoCode = metadata.promo_code?.trim().toLowerCase() || null;
+        }
+        remaining.delete(id);
+      }
+      const cursor = data.at(-1)?.id;
+      if (!has_more || !cursor) break;
+      query.set('starting_after', cursor);
+    }
+  } catch {
+    return true;
+  }
+  return remaining.size > 0;
+}
+
 export async function loadAdminPackOrders(): Promise<AdminPacksPayload> {
   if (!process.env.PACKS_DATABASE_URL) {
     return { configured: false, summary: null, orders: [] };
@@ -319,6 +381,7 @@ export async function loadAdminPackOrders(): Promise<AdminPacksPayload> {
         priceMinor: Number(row.price_minor),
         catalogPriceMinor,
         discountMinor,
+        promoCode: null,
         downloadCount: Number(row.download_count ?? 0),
         createdAt: toIso(row.created_at),
         paidAt: toIso(row.paid_at),
@@ -347,8 +410,10 @@ export async function loadAdminPackOrders(): Promise<AdminPacksPayload> {
       }
     }
 
+    const promoCodesIncomplete = await loadOrderPromoCodes(orders);
     return {
       configured: true,
+      promoCodesIncomplete,
       summary: {
         paidCount,
         pendingCount,
