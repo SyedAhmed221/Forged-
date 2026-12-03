@@ -1153,6 +1153,7 @@ footer {
   padding: 19px 24px;
   border-top: 1px solid var(--border);
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
@@ -1164,17 +1165,6 @@ footer {
   gap: 6px;
   font-size: 12px;
   margin-right: auto;
-}
-.upload-action {
-  display: grid;
-  align-self: flex-start;
-  gap: 6px;
-  width: min(100%, 220px);
-}
-.upload-action small {
-  color: #aaa;
-  font-size: 12px;
-  text-align: center;
 }
 .workflow-panel {
   padding: 25px 23px;
@@ -2268,8 +2258,7 @@ td {
     font-size: 12px;
     margin-right: 0;
   }
-  .upload-actions > .button,
-  .upload-action {
+  .upload-actions > .button {
     width: 100%;
   }
   .studio-aside {

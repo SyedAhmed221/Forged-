@@ -140,10 +140,17 @@ function inspectTracks(
       samples += count;
       ticks += count * duration;
     }
-    const fps = (samples * timescale) / ticks;
-    if (!width || !height || !fps || !Number.isFinite(fps))
+    const duration = ticks / timescale;
+    const fps = samples / duration;
+    if (
+      !width ||
+      !height ||
+      !fps ||
+      !Number.isFinite(fps) ||
+      !Number.isFinite(duration)
+    )
       throw new Error('Invalid video metadata');
-    videos.push({ width, height, fps });
+    videos.push({ width, height, fps, duration });
   }
   if (videos.length !== 1) throw new Error('Expected one video track');
   return videos[0];

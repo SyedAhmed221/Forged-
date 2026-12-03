@@ -1,7 +1,8 @@
-import { AppError } from '@tikquick/shared';
+import { createHash, randomUUID } from 'node:crypto';
+import { AppError, uploadSchema } from '@tikquick/shared';
 import { z } from 'zod';
 import { entitlement } from '../../../lib/billing';
-import { reserveVideo } from '../../../lib/jobs';
+import { instantPatchStage, reserveVideo } from '../../../lib/jobs';
 import { inspectMp4Prefix, maxPrefixBytes } from '../../../lib/mp4-prefix';
 import { endpoint, transaction } from '../../../lib/server';
 
@@ -129,7 +130,7 @@ async function requestPatch(
   }
   throw new AppError(
     'PATCH_UNAVAILABLE',
-    'Instant patching is temporarily unavailable. Try again or choose Patch normally.',
+    'Forge Engine is temporarily unavailable. Choose Patch normally to continue.',
     503,
   );
 }
@@ -147,9 +148,17 @@ export const POST = endpoint(async (request, userId) => {
   if (fileSize > limits.bytes)
     throw new AppError('FILE_TOO_LARGE', 'The video exceeds your plan limit.');
   let prefix: ArrayBuffer;
+  let filename: string;
+  let metadata: ReturnType<typeof inspectMp4Prefix>;
   try {
+    filename = uploadSchema.shape.filename.parse(
+      decodeURIComponent(
+        request.headers.get('x-video-filename') ?? 'video.mp4',
+      ),
+    );
     prefix = await boundedBody(request, maxPrefixBytes);
-    const { width, height, fps } = inspectMp4Prefix(prefix, fileSize);
+    metadata = inspectMp4Prefix(prefix, fileSize);
+    const { width, height, fps } = metadata;
     if (
       Math.min(width, height) > limits.shortEdge ||
       Math.max(width, height) > limits.longEdge ||
@@ -169,26 +178,63 @@ export const POST = endpoint(async (request, userId) => {
       if (!slot.rows[0].acquired)
         throw new AppError(
           'PATCH_BUSY',
-          'The instant patcher is busy. Try again or choose Patch normally.',
+          'Forge Engine is busy. Choose Patch normally to continue.',
           409,
         );
       const patch = await requestPatch(key, fileSize, prefix, request.signal);
       const header = Buffer.from(patch.patched_prefix_b64, 'base64');
-      const ghostSize = patch.ghost_sample_hex.length / 2;
+      const ghost = Buffer.from(patch.ghost_sample_hex, 'hex');
       if (
         patch.client_prefix_size !== prefix.byteLength ||
         header.length !== patch.patched_prefix_size ||
         patch.ghost_offset !== header.length + fileSize - prefix.byteLength ||
-        patch.final_size !== patch.ghost_offset + ghostSize
+        patch.final_size !== patch.ghost_offset + ghost.length
       )
         throw new UseUpload();
 
+      const jobId = randomUUID();
+      await db.query(
+        `insert into video_jobs
+          (id,user_id,filename,source_object_key,pending_object_key,input_size_bytes,
+           output_size_bytes,provider_stage,output_metadata,progress)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          jobId,
+          userId,
+          filename,
+          `source/${userId}/${jobId}`,
+          `pending/${userId}/${jobId}`,
+          fileSize,
+          patch.final_size,
+          instantPatchStage,
+          {
+            duration: metadata.duration,
+            format: 'mp4',
+            streams: [
+              {
+                codec_type: 'video',
+                width: metadata.width,
+                height: metadata.height,
+              },
+            ],
+          },
+          {
+            prefix_bytes: header.length,
+            ghost_bytes: ghost.length,
+            boundary_sha256: createHash('sha256')
+              .update(header)
+              .update(ghost)
+              .digest('hex'),
+          },
+        ],
+      );
       await db.query(
         "update usage_counters set completed_jobs=completed_jobs+1,processed_bytes=processed_bytes+$2 where user_id=$1 and usage_date=(now() at time zone 'UTC')::date",
         [userId, patch.final_size],
       );
       return {
         fallback: false,
+        jobId,
         prefix: header.toString('base64'),
         ghost: patch.ghost_sample_hex,
         size: patch.final_size,

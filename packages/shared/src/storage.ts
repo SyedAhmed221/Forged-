@@ -53,10 +53,16 @@ export async function sealUpload(
   pending: string,
   sealed: string,
   size: number,
+  verify?: (etag: string) => Promise<void>,
 ) {
   const object = await head(pending);
   if (object.ContentLength !== size)
     throw new AppError('SIZE_MISMATCH', 'Uploaded file size does not match.');
+  if (verify) {
+    if (!object.ETag)
+      throw new AppError('OBJECT_MISSING', 'Could not verify the upload.', 502);
+    await verify(object.ETag);
+  }
   await storage().send(
     new CopyObjectCommand({
       Bucket: bucket(),
@@ -72,6 +78,26 @@ export async function sealUpload(
   if (frozen.ContentLength !== size)
     throw new AppError('SIZE_MISMATCH', 'Stored file size does not match.');
   await remove(pending);
+}
+export async function readUploadRange(
+  key: string,
+  start: number,
+  end: number,
+  etag: string,
+) {
+  const response = await storage().send(
+    new GetObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      Range: `bytes=${start}-${end}`,
+      IfMatch: etag,
+    }),
+  );
+  if (response.ContentLength !== end - start + 1 || !response.Body) {
+    (response.Body as Readable | undefined)?.destroy();
+    throw new AppError('SIZE_MISMATCH', 'Could not verify the patched file.');
+  }
+  return response.Body.transformToByteArray();
 }
 export async function remove(key: string) {
   await storage().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));

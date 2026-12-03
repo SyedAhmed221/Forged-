@@ -34,6 +34,9 @@ export async function reserveVideo(
       429,
     );
 }
+
+export const instantPatchStage = 'instant_patch_local';
+
 export async function createUpload(request: Request, userId: string) {
   const data = uploadSchema.parse(await request.json());
   const limits = await entitlement(userId);
@@ -80,6 +83,7 @@ export async function completeUpload(request: Request, userId: string) {
       return { id, status: job.status };
     if (
       job.status !== 'uploading' ||
+      job.provider_stage === instantPatchStage ||
       new Date(job.expires_at).getTime() <= Date.now()
     )
       throw new AppError(
@@ -173,7 +177,7 @@ export async function listJobs(request: Request, userId: string) {
   if (before) z.iso.datetime({ offset: true }).parse(before);
   return transaction(userId, async (db) => {
     const r = await db.query(
-      `select ${publicColumns} from video_jobs where user_id=$1 and ($2::timestamptz is null or created_at<$2::timestamptz) order by created_at desc limit 50`,
+      `select ${publicColumns} from video_jobs where user_id=$1 and provider_stage is distinct from '${instantPatchStage}' and ($2::timestamptz is null or created_at<$2::timestamptz) order by created_at desc limit 50`,
       [userId, before],
     );
     return {

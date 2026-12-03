@@ -33,14 +33,25 @@ test('client can sign in, upload, process, download and delete a video', async (
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/optimize$/);
   await page.locator('#video-file').setInputFiles(resolve(E2E_SAMPLE_PATH!));
+  await page.route('**/api/instant-patch', (route) =>
+    route.fulfill({ json: { fallback: true } }),
+  );
+  const forge = page.getByRole('button', {
+    name: 'Patch with Forge Engine',
+    exact: true,
+  });
+  const normal = page.getByRole('button', {
+    name: 'Patch normally',
+    exact: true,
+  });
+  await expect(forge.or(normal)).toBeEnabled();
+  if (await forge.isVisible()) await forge.click();
   const created = page.waitForResponse(
     (r) =>
       r.url().endsWith('/api/uploads/create') &&
       r.request().method() === 'POST',
   );
-  await page
-    .getByRole('button', { name: 'Patch normally', exact: true })
-    .click();
+  await normal.click();
   const creation = await created;
   expect(creation.status(), 'The deployed upload API must be configured').toBe(
     200,

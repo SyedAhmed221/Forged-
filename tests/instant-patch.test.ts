@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { POST } from '../apps/web/app/api/instant-patch/route';
+import { POST as publishUpload } from '../apps/web/app/api/instant-patch/publish-upload/route';
+
+const { ownJob, readRange, query } = vi.hoisted(() => ({
+  ownJob: vi.fn(),
+  readRange: vi.fn(),
+  query: vi.fn(async () => ({ rows: [{ acquired: true }] })),
+}));
 
 vi.mock('../apps/web/lib/billing', () => ({
   entitlement: async () => ({
@@ -10,12 +18,16 @@ vi.mock('../apps/web/lib/billing', () => ({
     daily: 10,
   }),
 }));
-vi.mock('../apps/web/lib/jobs', () => ({ reserveVideo: async () => {} }));
+vi.mock('../apps/web/lib/jobs', () => ({
+  instantPatchStage: 'instant_patch_local',
+  reserveVideo: async () => {},
+}));
 vi.mock('../apps/web/lib/mp4-prefix', () => ({
   maxPrefixBytes: 1_000_000,
-  inspectMp4Prefix: () => ({ width: 720, height: 1280, fps: 30 }),
+  inspectMp4Prefix: () => ({ width: 720, height: 1280, fps: 30, duration: 2 }),
 }));
 vi.mock('../apps/web/lib/server', () => ({
+  ownJob,
   endpoint:
     (handler: (request: Request, userId: string) => Promise<unknown>) =>
     (request: Request) =>
@@ -23,14 +35,71 @@ vi.mock('../apps/web/lib/server', () => ({
   transaction: (
     _userId: string,
     callback: (db: {
-      query: () => Promise<{ rows: { acquired: boolean }[] }>;
+      query: typeof query;
     }) => Promise<unknown>,
-  ) => callback({ query: async () => ({ rows: [{ acquired: true }] }) }),
+  ) => callback({ query }),
+}));
+vi.mock('../packages/shared/src/storage', () => ({
+  presignUpload: async () => 'https://example.com/pending',
+  readUploadRange: readRange,
+  sealUpload: (
+    _pending: string,
+    _output: string,
+    _size: number,
+    verify: (etag: string) => Promise<void>,
+  ) => verify('etag-fixture'),
 }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+it('accepts a matching instant result and refuses an altered result before marking it completed', async () => {
+  const jobId = '53abe6ae-5e98-4f2a-9983-a2c8c27349a1';
+  const header = Buffer.from([1, 2, 3]);
+  const tail = Buffer.from([4]);
+  ownJob.mockResolvedValue({
+    status: 'uploading',
+    provider_stage: 'instant_patch_local',
+    pending_object_key: 'pending/test-user/test-job',
+    output_size_bytes: 12,
+    expires_at: new Date(Date.now() + 60_000),
+    progress: {
+      prefix_bytes: header.length,
+      ghost_bytes: tail.length,
+      boundary_sha256: createHash('sha256')
+        .update(header)
+        .update(tail)
+        .digest('hex'),
+    },
+  });
+  const complete = () =>
+    publishUpload(
+      new Request('https://example.com/api/instant-patch/publish-upload', {
+        method: 'POST',
+        body: JSON.stringify({ jobId, action: 'complete' }),
+      }),
+    );
+  readRange
+    .mockResolvedValueOnce(header)
+    .mockResolvedValueOnce(Buffer.from([5]));
+  await expect(complete()).rejects.toMatchObject({ code: 'PATCH_MISMATCH' });
+  expect(query).not.toHaveBeenCalled();
+
+  readRange.mockResolvedValueOnce(header).mockResolvedValueOnce(tail);
+  await expect(complete()).resolves.toEqual({ url: null });
+  expect(readRange).toHaveBeenCalledWith(
+    'pending/test-user/test-job',
+    11,
+    11,
+    'etag-fixture',
+  );
+  expect(query).toHaveBeenCalledWith(
+    expect.stringContaining("status='completed'"),
+    [jobId, `output/test-user/${jobId}.mp4`],
+  );
 });
 
 it('gets a new token after a patch authentication failure and returns the patch', async () => {
@@ -67,6 +136,7 @@ it('gets a new token after a patch authentication failure and returns the patch'
 
   await expect(POST(request)).resolves.toEqual({
     fallback: false,
+    jobId: expect.stringMatching(/^[a-f0-9-]{36}$/),
     prefix: 'AQID',
     ghost: '04',
     size: 12,

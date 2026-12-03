@@ -75,7 +75,9 @@ export function Studio({
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [instantBusy, setInstantBusy] = useState(false);
+  const [patchFallback, setPatchFallback] = useState(false);
   const [instantResult, setInstantResult] = useState<{
+    jobId: string;
     blob: Blob;
     name: string;
   }>();
@@ -92,6 +94,7 @@ export function Studio({
   const [error, setError] = useState('');
   const [pollError, setPollError] = useState('');
   const [id, setId] = useState<string>();
+  const publishJobId = instantResult?.jobId ?? id;
   const [maxSize, setMaxSize] = useState<number | null>(MAX_INPUT_BYTES);
   const supportsLargeUploads = maxSize === PREMIUM_INPUT_BYTES;
   const needsReencoding = supportsLargeUploads && !!file && file.size > maxSize;
@@ -122,8 +125,14 @@ export function Studio({
   const [publishStage, setPublishStage] = useState<
     'idle' | 'uploading' | 'submitted' | 'pending' | 'posted' | 'failed'
   >('idle');
+  const useNormalPatch =
+    patchFallback ||
+    !instantPatchEnabled ||
+    encoder ||
+    patchMethod !== 'orion' ||
+    (file !== undefined && !/\.mp4$/i.test(file.name));
   useEffect(() => {
-    if (publishStage !== 'submitted' || !id || !zernioKey) return;
+    if (publishStage !== 'submitted' || !publishJobId || !zernioKey) return;
     const controller = new AbortController();
     const deadline = Date.now() + 120_000;
     let timer: ReturnType<typeof setTimeout>;
@@ -133,7 +142,7 @@ export function Studio({
           status: 'submitted' | 'posted' | 'failed';
         }>('/api/zernio/publish', {
           method: 'PATCH',
-          body: JSON.stringify({ apiKey: zernioKey, jobId: id }),
+          body: JSON.stringify({ apiKey: zernioKey, jobId: publishJobId }),
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
@@ -153,7 +162,7 @@ export function Studio({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, publishStage, zernioKey]);
+  }, [publishJobId, publishStage, zernioKey]);
   const xhr = useRef<XMLHttpRequest | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -209,8 +218,16 @@ export function Studio({
       clearTimeout(timer);
     };
   }, [id]);
+  function resetSelectedPatch() {
+    setPatchFallback(false);
+    setInstantResult(undefined);
+    setInstantUrl('');
+    setPublishStage('idle');
+    setPostConsent(false);
+    setPostResult('');
+  }
   function choose(next?: File) {
-    if (busy || instantBusy) return;
+    if (busy || instantBusy || postBusy) return;
     setError('');
     if (!next) return;
     if (!/\.(mp4|mov)$/i.test(next.name)) {
@@ -229,18 +246,11 @@ export function Studio({
       return;
     }
     setMetadata({ width: 0, height: 0, duration: 0 });
-    setInstantResult(undefined);
+    resetSelectedPatch();
     setFile(next);
   }
   async function patchInstantly() {
-    if (
-      !file ||
-      exceedsUploadLimit ||
-      busy ||
-      instantBusy ||
-      encoder ||
-      patchMethod !== 'orion'
-    )
+    if (!file || exceedsUploadLimit || busy || instantBusy || useNormalPatch)
       return;
     setInstantBusy(true);
     setInstantResult(undefined);
@@ -249,23 +259,30 @@ export function Studio({
     try {
       const prepared = await prepareMp4(file);
       if (!prepared) {
-        await upload();
+        setPatchFallback(true);
         return;
       }
       const result = await api<
         | { fallback: true }
-        | { fallback: false; prefix: string; ghost: string; size: number }
+        | {
+            fallback: false;
+            jobId: string;
+            prefix: string;
+            ghost: string;
+            size: number;
+          }
       >('/api/instant-patch', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
           'X-Original-File-Size': String(file.size),
+          'X-Video-Filename': encodeURIComponent(file.name),
         },
         body: prepared.prefix,
         signal: AbortSignal.timeout(15000),
       });
       if (result.fallback) {
-        await upload();
+        setPatchFallback(true);
         return;
       }
       const prefix = Uint8Array.from(atob(result.prefix), (char) =>
@@ -275,10 +292,12 @@ export function Studio({
         Number.parseInt(byte, 16),
       );
       setInstantResult({
+        jobId: result.jobId,
         blob: assembleMp4(prefix, prepared.payload, ghost, result.size),
         name: `${file.name.replace(/\.mp4$/i, '')}_ForgedQuality.mp4`,
       });
     } catch (error) {
+      setPatchFallback(true);
       setError(
         error instanceof Error
           ? error.message
@@ -431,19 +450,44 @@ export function Studio({
     }
   }
   async function publishToTikTok() {
-    if (!id || !postAccount || !privacy || !postConsent) return;
+    if (!publishJobId || !postAccount || !privacy || !postConsent) return;
     setPublishStage('uploading');
     setPostResult('');
     setPostBusy(true);
     setError('');
     try {
+      if (instantResult) {
+        const prepare = await api<{ url: string | null }>(
+          '/api/instant-patch/publish-upload',
+          {
+            method: 'POST',
+            body: JSON.stringify({ jobId: publishJobId, action: 'prepare' }),
+          },
+        );
+        if (prepare.url) {
+          const response = await fetch(prepare.url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: instantResult.blob,
+            signal: AbortSignal.timeout(15 * 60 * 1000),
+          });
+          if (!response.ok)
+            throw new Error(
+              'Could not upload the patched video. Please try again.',
+            );
+          await api('/api/instant-patch/publish-upload', {
+            method: 'POST',
+            body: JSON.stringify({ jobId: publishJobId, action: 'complete' }),
+          });
+        }
+      }
       const result = await api<{ status: 'submitted' | 'posted' | 'failed' }>(
         '/api/zernio/publish',
         {
           method: 'POST',
           body: JSON.stringify({
             apiKey: zernioKey,
-            jobId: id,
+            jobId: publishJobId,
             accountId: postAccount,
             caption,
             privacyLevel: privacy,
@@ -466,7 +510,7 @@ export function Studio({
     }
   }
   async function checkPublishStatus() {
-    if (!id || !zernioKey) return;
+    if (!publishJobId || !zernioKey) return;
     setPostBusy(true);
     setPostResult('');
     try {
@@ -474,7 +518,7 @@ export function Studio({
         status: 'submitted' | 'posted' | 'failed';
       }>('/api/zernio/publish', {
         method: 'PATCH',
-        body: JSON.stringify({ apiKey: zernioKey, jobId: id }),
+        body: JSON.stringify({ apiKey: zernioKey, jobId: publishJobId }),
       });
       setPublishStage(status);
       if (status !== 'submitted') setZernioKey('');
@@ -513,6 +557,183 @@ export function Studio({
     typeof measuredProgress === 'number' && Number.isFinite(measuredProgress)
       ? Math.round(Math.max(0, Math.min(100, measuredProgress)))
       : undefined;
+  const publishPanel = (
+    <div className="auto-post-panel">
+      <h4>Post directly to TikTok</h4>
+      <p>
+        Use your own Zernio API key. It stays in this page session and is sent
+        securely to Forged when you connect, post or check a post’s status.
+      </p>
+      <label htmlFor="zernio-key">Zernio API key</label>
+      <input
+        id="zernio-key"
+        type="password"
+        autoComplete="off"
+        placeholder="Paste your Zernio API key"
+        value={zernioKey}
+        disabled={postBusy || publishStage === 'submitted'}
+        onChange={(e) => setZernioKey(e.target.value)}
+      />
+      <a href="https://zernio.com/" target="_blank" rel="noopener noreferrer">
+        Get your API key or connect TikTok in Zernio ↗
+      </a>
+      <Button
+        variant="secondary"
+        onClick={connectZernio}
+        disabled={postBusy || publishStage === 'submitted' || !zernioKey}
+      >
+        Connect Zernio
+      </Button>
+      <Button
+        variant="secondary"
+        onClick={() => void checkPublishStatus()}
+        disabled={postBusy || publishStage === 'submitted' || !zernioKey}
+      >
+        Check TikTok status
+      </Button>
+      {zernioAccounts.length > 0 && (
+        <>
+          <label htmlFor="post-account">TikTok account</label>
+          <select
+            id="post-account"
+            value={postAccount}
+            onChange={(e) => void selectPostAccount(e.target.value)}
+          >
+            <option value="">Choose an account</option>
+            {zernioAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                @{account.username}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="post-caption">Caption</label>
+          <textarea
+            id="post-caption"
+            value={caption}
+            maxLength={2200}
+            rows={3}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder="Write your TikTok caption"
+          />
+          <label htmlFor="post-privacy">Who can see this post?</label>
+          <select
+            id="post-privacy"
+            value={privacy}
+            onChange={(e) => setPrivacy(e.target.value)}
+          >
+            <option value="">Choose privacy</option>
+            {privacyOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <label className="post-consent">
+            <input
+              type="checkbox"
+              checked={allowComment}
+              disabled={postInteractions.allow_comment?.enabled === false}
+              onChange={(e) => setAllowComment(e.target.checked)}
+            />
+            Allow comments
+          </label>
+          <label className="post-consent">
+            <input
+              type="checkbox"
+              checked={allowDuet}
+              disabled={postInteractions.allow_duet?.enabled === false}
+              onChange={(e) => setAllowDuet(e.target.checked)}
+            />
+            Allow duets
+          </label>
+          <label className="post-consent">
+            <input
+              type="checkbox"
+              checked={allowStitch}
+              disabled={postInteractions.allow_stitch?.enabled === false}
+              onChange={(e) => setAllowStitch(e.target.checked)}
+            />
+            Allow stitches
+          </label>
+          <label className="post-consent">
+            <input
+              type="checkbox"
+              checked={postConsent}
+              onChange={(e) => setPostConsent(e.target.checked)}
+            />
+            I have reviewed this video and caption and consent to posting it to
+            the selected TikTok account.
+          </label>
+          <button
+            type="button"
+            className="auto-post-button"
+            disabled={
+              postBusy ||
+              publishStage === 'submitted' ||
+              publishStage === 'pending' ||
+              publishStage === 'posted' ||
+              !postAccount ||
+              !privacy ||
+              !caption.trim() ||
+              !postConsent
+            }
+            onClick={() => void publishToTikTok()}
+          >
+            {publishStage === 'uploading'
+              ? 'Posting…'
+              : publishStage === 'posted'
+                ? 'Posted!'
+                : publishStage === 'submitted'
+                  ? 'Checking TikTok…'
+                  : publishStage === 'pending'
+                    ? 'Confirmation pending'
+                    : '♪ AUTO POST TO TIKTOK'}
+          </button>
+        </>
+      )}
+      {publishStage !== 'idle' && (
+        <div className="publish-progress" role="status" aria-live="polite">
+          <span>
+            {publishStage === 'uploading'
+              ? 'Uploading and posting…'
+              : publishStage === 'posted'
+                ? 'Posted to TikTok'
+                : publishStage === 'submitted'
+                  ? 'Submitted to Zernio. Checking whether TikTok published it…'
+                  : publishStage === 'pending'
+                    ? 'TikTok hasn’t confirmed the post yet. Check again here or in Zernio.'
+                    : 'TikTok did not confirm publication. Check Zernio for details.'}
+          </span>
+          <div
+            className={`publish-progress-track ${['uploading', 'submitted'].includes(publishStage) ? 'is-publishing' : ''}`}
+            role="progressbar"
+            aria-label="TikTok publishing"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={publishStage === 'posted' ? 100 : undefined}
+          >
+            <div
+              className="publish-progress-fill"
+              style={{
+                width:
+                  publishStage === 'posted'
+                    ? '100%'
+                    : publishStage === 'submitted'
+                      ? '30%'
+                      : publishStage === 'uploading'
+                        ? '22%'
+                        : '0%',
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {zernioAccounts.length === 0 && zernioKey && (
+        <p>Connect a TikTok account in Zernio before posting.</p>
+      )}
+      {postResult && <p role="status">{postResult}</p>}
+    </div>
+  );
   return (
     <div className="page">
       <div className="page-heading">
@@ -548,7 +769,7 @@ export function Studio({
                 className="sr-only"
                 id="video-file"
                 onChange={(e) => choose(e.target.files?.[0])}
-                disabled={busy || instantBusy}
+                disabled={busy || instantBusy || postBusy}
               />
               {preview ? (
                 <div className="video-preview">
@@ -585,10 +806,10 @@ export function Studio({
                     <button
                       className="icon-button"
                       aria-label="Remove selected video"
-                      disabled={busy || instantBusy}
+                      disabled={busy || instantBusy || postBusy}
                       onClick={() => {
                         setFile(undefined);
-                        setInstantResult(undefined);
+                        resetSelectedPatch();
                         setError('');
                         if (input.current) input.current.value = '';
                       }}
@@ -677,7 +898,7 @@ export function Studio({
                   Latency is measured from Forged’s server to the processing
                   server.
                 </small>
-                <fieldset disabled={busy || instantBusy}>
+                <fieldset disabled={busy || instantBusy || postBusy}>
                   <legend>Patch method</legend>
                   <p>
                     Start with Orion for most videos. If Orion fails to patch
@@ -729,7 +950,7 @@ export function Studio({
                   className="switch"
                   checked={encoder}
                   onChange={(e) => setEncoder(e.target.checked)}
-                  disabled={busy || instantBusy}
+                  disabled={busy || instantBusy || postBusy}
                 />
               </div>
               {busy && (
@@ -754,72 +975,61 @@ export function Studio({
                   </small>
                 </div>
               )}
-              <div className="upload-actions">
-                <span id="history-upload-description">
-                  Save to Video History and publish directly to TikTok through
-                  Zernio after optimization.
-                </span>
-                {signedIn && instantPatchEnabled && (
-                  <div className="upload-action">
-                    <Button
-                      onClick={patchInstantly}
-                      aria-describedby="forge-patch-note"
-                      disabled={
-                        !file ||
-                        exceedsUploadLimit ||
-                        !/\.mp4$/i.test(file.name) ||
-                        encoder ||
-                        patchMethod !== 'orion' ||
-                        Boolean(instantResult) ||
-                        busy ||
-                        instantBusy
-                      }
-                    >
-                      {instantBusy
-                        ? 'Checking and patching…'
-                        : 'Patch with Forge Engine'}
-                    </Button>
-                    <small id="forge-patch-note">Quicker patching.</small>
-                  </div>
-                )}
-                {signedIn ? (
-                  <div className="upload-action">
-                    <Button
-                      onClick={upload}
-                      disabled={
-                        !file || exceedsUploadLimit || busy || instantBusy
-                      }
-                      aria-describedby="normal-patch-note history-upload-description"
-                    >
-                      {busy ? (
-                        <LoaderCircle size={17} className="spin" />
+              {!instantResult && (
+                <div className="upload-actions">
+                  {signedIn ? (
+                    <>
+                      {patchFallback && !error && (
+                        <span role="status">
+                          Forge Engine couldn?t patch this video.
+                        </span>
+                      )}
+                      {useNormalPatch ? (
+                        <Button
+                          onClick={upload}
+                          disabled={
+                            !file || exceedsUploadLimit || busy || instantBusy
+                          }
+                        >
+                          {busy ? (
+                            <LoaderCircle size={17} className="spin" />
+                          ) : (
+                            <Upload size={17} />
+                          )}
+                          {finalizingUpload
+                            ? 'Verifying upload?'
+                            : busy
+                              ? 'Uploading?'
+                              : 'Patch normally'}
+                        </Button>
                       ) : (
-                        <Upload size={17} />
-                      )}{' '}
-                      {finalizingUpload
-                        ? 'Verifying upload…'
-                        : busy
-                          ? 'Uploading…'
-                          : 'Patch normally'}
+                        <Button
+                          onClick={patchInstantly}
+                          disabled={!file || exceedsUploadLimit || instantBusy}
+                        >
+                          {instantBusy
+                            ? 'Checking and patching?'
+                            : 'Patch with Forge Engine'}
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <Button asChild>
+                      <Link href="/login">
+                        Sign in to upload <ArrowUpRight size={16} />
+                      </Link>
                     </Button>
-                    <small id="normal-patch-note">
-                      Slower but more reliable. Use this if Forge Engine doesn’t
-                      work.
-                    </small>
-                  </div>
-                ) : (
-                  <Button asChild>
-                    <Link href="/login">
-                      Sign in to upload <ArrowUpRight size={16} />
-                    </Link>
-                  </Button>
-                )}
-                {busy && (
-                  <Button variant="ghost" onClick={() => xhr.current?.abort()}>
-                    Cancel
-                  </Button>
-                )}
-              </div>
+                  )}
+                  {busy && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => xhr.current?.abort()}
+                    >
+                      Cancel
+                    </Button>
+                  )}
+                </div>
+              )}
               {instantResult && instantUrl && (
                 <div className="job-status" aria-live="polite">
                   <h3>Ready to download</h3>
@@ -828,11 +1038,7 @@ export function Studio({
                       <Download size={17} /> Download instant patch
                     </a>
                   </Button>
-                  <p>
-                    The instant download is available on this device. Use Upload
-                    to Video History to save your video and publish through
-                    Zernio.
-                  </p>
+                  {publishPanel}
                 </div>
               )}
             </>
@@ -1017,211 +1223,7 @@ export function Studio({
                         prevent playback in ordinary video players.
                       </p>
                     )}
-                    <div className="auto-post-panel">
-                      <h4>Post directly to TikTok</h4>
-                      <p>
-                        Use your own Zernio API key. It stays in this page
-                        session and is sent securely to Forged when you connect,
-                        post or check a post’s status.
-                      </p>
-                      <label htmlFor="zernio-key">Zernio API key</label>
-                      <input
-                        id="zernio-key"
-                        type="password"
-                        autoComplete="off"
-                        placeholder="Paste your Zernio API key"
-                        value={zernioKey}
-                        disabled={postBusy || publishStage === 'submitted'}
-                        onChange={(e) => setZernioKey(e.target.value)}
-                      />
-                      <a
-                        href="https://zernio.com/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Get your API key or connect TikTok in Zernio ↗
-                      </a>
-                      <Button
-                        variant="secondary"
-                        onClick={connectZernio}
-                        disabled={
-                          postBusy || publishStage === 'submitted' || !zernioKey
-                        }
-                      >
-                        Connect Zernio
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => void checkPublishStatus()}
-                        disabled={
-                          postBusy || publishStage === 'submitted' || !zernioKey
-                        }
-                      >
-                        Check TikTok status
-                      </Button>
-                      {zernioAccounts.length > 0 && (
-                        <>
-                          <label htmlFor="post-account">TikTok account</label>
-                          <select
-                            id="post-account"
-                            value={postAccount}
-                            onChange={(e) =>
-                              void selectPostAccount(e.target.value)
-                            }
-                          >
-                            <option value="">Choose an account</option>
-                            {zernioAccounts.map((account) => (
-                              <option key={account.id} value={account.id}>
-                                @{account.username}
-                              </option>
-                            ))}
-                          </select>
-                          <label htmlFor="post-caption">Caption</label>
-                          <textarea
-                            id="post-caption"
-                            value={caption}
-                            maxLength={2200}
-                            rows={3}
-                            onChange={(e) => setCaption(e.target.value)}
-                            placeholder="Write your TikTok caption"
-                          />
-                          <label htmlFor="post-privacy">
-                            Who can see this post?
-                          </label>
-                          <select
-                            id="post-privacy"
-                            value={privacy}
-                            onChange={(e) => setPrivacy(e.target.value)}
-                          >
-                            <option value="">Choose privacy</option>
-                            {privacyOptions.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                          <label className="post-consent">
-                            <input
-                              type="checkbox"
-                              checked={allowComment}
-                              disabled={
-                                postInteractions.allow_comment?.enabled ===
-                                false
-                              }
-                              onChange={(e) =>
-                                setAllowComment(e.target.checked)
-                              }
-                            />
-                            Allow comments
-                          </label>
-                          <label className="post-consent">
-                            <input
-                              type="checkbox"
-                              checked={allowDuet}
-                              disabled={
-                                postInteractions.allow_duet?.enabled === false
-                              }
-                              onChange={(e) => setAllowDuet(e.target.checked)}
-                            />
-                            Allow duets
-                          </label>
-                          <label className="post-consent">
-                            <input
-                              type="checkbox"
-                              checked={allowStitch}
-                              disabled={
-                                postInteractions.allow_stitch?.enabled === false
-                              }
-                              onChange={(e) => setAllowStitch(e.target.checked)}
-                            />
-                            Allow stitches
-                          </label>
-                          <label className="post-consent">
-                            <input
-                              type="checkbox"
-                              checked={postConsent}
-                              onChange={(e) => setPostConsent(e.target.checked)}
-                            />
-                            I have reviewed this video and caption and consent
-                            to posting it to the selected TikTok account.
-                          </label>
-                          <button
-                            type="button"
-                            className="auto-post-button"
-                            disabled={
-                              postBusy ||
-                              publishStage === 'submitted' ||
-                              publishStage === 'pending' ||
-                              publishStage === 'posted' ||
-                              !postAccount ||
-                              !privacy ||
-                              !caption.trim() ||
-                              !postConsent
-                            }
-                            onClick={() => void publishToTikTok()}
-                          >
-                            {publishStage === 'uploading'
-                              ? 'Posting…'
-                              : publishStage === 'posted'
-                                ? 'Posted!'
-                                : publishStage === 'submitted'
-                                  ? 'Checking TikTok…'
-                                  : publishStage === 'pending'
-                                    ? 'Confirmation pending'
-                                    : '♪ AUTO POST TO TIKTOK'}
-                          </button>
-                        </>
-                      )}
-                      {publishStage !== 'idle' && (
-                        <div
-                          className="publish-progress"
-                          role="status"
-                          aria-live="polite"
-                        >
-                          <span>
-                            {publishStage === 'uploading'
-                              ? 'Uploading and posting…'
-                              : publishStage === 'posted'
-                                ? 'Posted to TikTok'
-                                : publishStage === 'submitted'
-                                  ? 'Submitted to Zernio. Checking whether TikTok published it…'
-                                  : publishStage === 'pending'
-                                    ? 'TikTok hasn’t confirmed the post yet. Check again here or in Zernio.'
-                                    : 'TikTok did not confirm publication. Check Zernio for details.'}
-                          </span>
-                          <div
-                            className={`publish-progress-track ${['uploading', 'submitted'].includes(publishStage) ? 'is-publishing' : ''}`}
-                            role="progressbar"
-                            aria-label="TikTok publishing"
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={
-                              publishStage === 'posted' ? 100 : undefined
-                            }
-                          >
-                            <div
-                              className="publish-progress-fill"
-                              style={{
-                                width:
-                                  publishStage === 'posted'
-                                    ? '100%'
-                                    : publishStage === 'submitted'
-                                      ? '30%'
-                                      : publishStage === 'uploading'
-                                        ? '22%'
-                                        : '0%',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-                      {zernioAccounts.length === 0 && zernioKey && (
-                        <p>
-                          Connect a TikTok account in Zernio before posting.
-                        </p>
-                      )}
-                      {postResult && <p role="status">{postResult}</p>}
-                    </div>
+                    {publishPanel}
                   </>
                 )}
                 {['queued', 'processing'].includes(job.status) && (

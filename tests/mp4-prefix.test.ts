@@ -82,6 +82,7 @@ describe('instant patch MP4 preparation', () => {
         width: 1080,
         height: 1920,
         fps: 60,
+        duration: 1,
       });
       expect(new Uint8Array(await normalized!.payload.arrayBuffer())).toEqual(
         payload,
