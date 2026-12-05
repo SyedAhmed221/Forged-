@@ -14,7 +14,8 @@ from auth.users u
 where lower(u.email) in (
   'jagofq@gmail.com',
   'zimi3421@hotmail.com',
-  'jolajones66@googlemail.com'
+  'jolajones66@googlemail.com',
+  'preston_walthall@yahoo.com'
 )
 on conflict (user_id) do update set
   status = excluded.status,

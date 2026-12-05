@@ -148,8 +148,9 @@ describe('Admin user tier classification', () => {
     });
 
     for (const promoterEmail of [
-      'zimi3421@hotmail.com',
+      'Zimi3421@hotmail.com',
       'jolajones66@googlemail.com',
+      'preston_walthall@yahoo.com',
     ]) {
       expect(
         computeUserPlan(
