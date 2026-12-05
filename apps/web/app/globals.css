@@ -1079,6 +1079,12 @@ footer {
 .drop-hint > span {
   margin: 0 10px;
 }
+.drop-zone .drop-bitrate-note {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f2f3f7;
+}
 .encoder-option {
   margin: 24px;
   display: flex;

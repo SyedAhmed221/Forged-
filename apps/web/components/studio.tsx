@@ -855,6 +855,9 @@ export function Studio({
                       ? 'No file-size limit'
                       : `Up to ${(maxSize / 1_000_000).toLocaleString()} MB`}
                   </div>
+                  <p className="drop-bitrate-note">
+                    Our recommended bitrate is 10–30 Mbps
+                  </p>
                 </div>
               )}
               <section className="patch-options">
