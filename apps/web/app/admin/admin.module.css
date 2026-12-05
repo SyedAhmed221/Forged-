@@ -181,6 +181,18 @@
   color: #9ae6b4;
 }
 
+.planOwner {
+  border: 1px solid #7c5f24;
+  background: #271f0e;
+  color: #f8d882;
+}
+
+.planPromoter {
+  border: 1px solid #4c4688;
+  background: #191730;
+  color: #c7c2ff;
+}
+
 .planFree {
   border: 1px solid #353844;
   background: #161820;

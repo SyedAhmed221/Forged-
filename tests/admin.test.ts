@@ -128,6 +128,47 @@ describe('Admin user tier classification', () => {
         now,
       ),
     ).toMatchObject({ plan: 'premium', accessSource: 'test' });
+
+    expect(
+      computeUserPlan(
+        {
+          ...base,
+          email: 'jagofq@gmail.com',
+          billingStatus: 'free',
+          testAccessUntil: '2026-12-01T00:00:00Z',
+        },
+        now,
+      ),
+    ).toMatchObject({
+      plan: 'premium',
+      accessSource: 'owner',
+      billingStatus: 'owner',
+      accessUntil: null,
+      testAccessUntil: null,
+    });
+
+    for (const promoterEmail of [
+      'zimi3421@hotmail.com',
+      'jolajones66@googlemail.com',
+    ]) {
+      expect(
+        computeUserPlan(
+          {
+            ...base,
+            email: promoterEmail,
+            billingStatus: 'free',
+            testAccessUntil: '2026-12-01T00:00:00Z',
+          },
+          now,
+        ),
+      ).toMatchObject({
+        plan: 'premium',
+        accessSource: 'promoter',
+        billingStatus: 'promoter',
+        accessUntil: null,
+        testAccessUntil: null,
+      });
+    }
   });
 
   it('computes accurate summary counts and conversion rate', () => {
@@ -150,15 +191,24 @@ describe('Admin user tier classification', () => {
         },
         now,
       ),
-      computeUserPlan({ ...base, userId: '3' }, now),
-      computeUserPlan({ ...base, userId: '4' }, now),
+      computeUserPlan({ ...base, userId: '3', email: 'jagofq@gmail.com' }, now),
+      computeUserPlan(
+        { ...base, userId: '4', email: 'zimi3421@hotmail.com' },
+        now,
+      ),
+      computeUserPlan({ ...base, userId: '5' }, now),
+      computeUserPlan({ ...base, userId: '6' }, now),
+      computeUserPlan({ ...base, userId: '7' }, now),
+      computeUserPlan({ ...base, userId: '8' }, now),
     ];
     expect(summarizeUsers(records)).toEqual({
-      totalUsers: 4,
-      premiumUsers: 2,
-      freeUsers: 2,
+      totalUsers: 8,
+      premiumUsers: 4,
+      freeUsers: 4,
       conversionRate: 50,
       activeSubscriptions: 1,
+      ownerUsers: 1,
+      promoterUsers: 1,
       testAccessUsers: 1,
     });
   });

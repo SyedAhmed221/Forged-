@@ -23,6 +23,7 @@ export function Subscription({
   offerEnabled?: boolean;
 }) {
   const [tier, setTier] = useState('');
+  const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -31,11 +32,13 @@ export function Subscription({
   useEffect(() => {
     void api<{
       tier: string;
+      status: string;
       access_until: string | null;
       first_month_offer: boolean;
     }>('/api/billing')
       .then((r) => {
         setTier(r.tier);
+        setStatus(r.status);
         setAccessUntil(r.access_until);
         setEligibleForOffer(r.first_month_offer);
       })
@@ -89,29 +92,42 @@ export function Subscription({
                   : 'Your workspace, your plan'}
           </h2>
           <p>
-            {tier === 'premium'
-              ? 'Premium limits are active. You’re ready for your next upload.'
-              : tier === 'free'
-                ? 'You have 1 upload each day, with videos up to 70 MB at 1080p / 60 FPS.'
-                : loading
-                  ? 'Retrieving your account details.'
-                  : 'Sign in to see your current plan and manage your subscription.'}
+            {status === 'owner'
+              ? 'Permanent Premium access is active for your owner account.'
+              : status === 'promoter'
+                ? 'Permanent Premium access is active for your promoter account.'
+                : tier === 'premium'
+                  ? 'Premium limits are active. You’re ready for your next upload.'
+                  : tier === 'free'
+                    ? 'You have 1 upload each day, with videos up to 70 MB at 1080p / 60 FPS.'
+                    : loading
+                      ? 'Retrieving your account details.'
+                      : 'Sign in to see your current plan and manage your subscription.'}
           </p>
-          {tier === 'premium' && accessUntil && (
-            <p className="subscription-date">
-              Paid access through{' '}
-              {new Date(accessUntil).toLocaleDateString('en-GB', {
-                day: 'numeric',
-                month: 'long',
-                year: 'numeric',
-              })}
-            </p>
-          )}
+          {tier === 'premium' &&
+            status !== 'owner' &&
+            status !== 'promoter' &&
+            accessUntil && (
+              <p className="subscription-date">
+                Paid access through{' '}
+                {new Date(accessUntil).toLocaleDateString('en-GB', {
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
+              </p>
+            )}
         </div>
         {tier ? (
           <span className="subscription-status">
             <span />
-            {tier === 'premium' ? 'PREMIUM ACTIVE' : 'FREE PLAN'}
+            {status === 'owner'
+              ? 'OWNER · PERMANENT'
+              : status === 'promoter'
+                ? 'PROMOTER · PERMANENT'
+                : tier === 'premium'
+                  ? 'PREMIUM ACTIVE'
+                  : 'FREE PLAN'}
           </span>
         ) : (
           !loading && (

@@ -68,13 +68,40 @@ function downloadCsv(filename: string, csv: string) {
 }
 
 function billingStatusLabel(record: AdminUserRecord) {
+  if (record.accessSource === 'owner') return 'owner';
+  if (record.accessSource === 'promoter') return 'promoter';
   if (record.accessSource === 'test') return 'test access';
   return record.billingStatus || 'free';
 }
 
-function effectiveAccessUntil(record: AdminUserRecord) {
-  if (record.accessSource === 'test') return record.testAccessUntil;
-  return record.accessUntil;
+function planBadge(record: AdminUserRecord) {
+  if (record.accessSource === 'owner') {
+    return {
+      label: 'Owner',
+      className: `${styles.planBadge} ${styles.planOwner}`,
+    };
+  }
+  if (record.accessSource === 'promoter') {
+    return {
+      label: 'Promoter',
+      className: `${styles.planBadge} ${styles.planPromoter}`,
+    };
+  }
+  if (record.plan === 'premium') {
+    return {
+      label: 'Premium',
+      className: `${styles.planBadge} ${styles.planPremium}`,
+    };
+  }
+  return { label: 'Free', className: `${styles.planBadge} ${styles.planFree}` };
+}
+
+function accessUntilLabel(record: AdminUserRecord) {
+  if (record.accessSource === 'owner' || record.accessSource === 'promoter') {
+    return 'Permanent';
+  }
+  if (record.accessSource === 'test') return formatDate(record.testAccessUntil);
+  return formatDate(record.accessUntil);
 }
 
 function orderBadgeClass(status: string) {
@@ -176,6 +203,7 @@ export function AdminDashboard() {
       return (
         record.email.toLowerCase().includes(term) ||
         record.billingStatus.toLowerCase().includes(term) ||
+        record.accessSource.toLowerCase().includes(term) ||
         record.plan.includes(term)
       );
     });
@@ -372,10 +400,18 @@ export function AdminDashboard() {
           </span>
           <strong>{summary.premiumUsers}</strong>
           <p>
-            {summary.activeSubscriptions} paid
-            {summary.testAccessUsers > 0
-              ? ` · ${summary.testAccessUsers} test access`
-              : ' active or trialing'}
+            {[
+              `${summary.activeSubscriptions} paid`,
+              summary.ownerUsers > 0 ? `${summary.ownerUsers} owner` : null,
+              summary.promoterUsers > 0
+                ? `${summary.promoterUsers} promoter`
+                : null,
+              summary.testAccessUsers > 0
+                ? `${summary.testAccessUsers} test access`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
         </div>
         <div className="stat-card">
@@ -483,36 +519,31 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.map((record) => (
-                    <tr key={record.userId}>
-                      <td className={styles.emailCell}>
-                        {record.email || 'No email'}
-                      </td>
-                      <td>
-                        <span
-                          className={`${styles.planBadge} ${
-                            record.plan === 'premium'
-                              ? styles.planPremium
-                              : styles.planFree
-                          }`}
-                        >
-                          {record.plan === 'premium' ? 'Premium' : 'Free'}
-                        </span>
-                      </td>
-                      <td className={`muted ${styles.mono}`}>
-                        {billingStatusLabel(record)}
-                      </td>
-                      <td className={`muted ${styles.mono}`}>
-                        {formatDate(effectiveAccessUntil(record))}
-                      </td>
-                      <td className={`muted ${styles.mono}`}>
-                        {formatDate(record.signedUpAt)}
-                      </td>
-                      <td className={`muted ${styles.mono}`}>
-                        {formatDate(record.lastSignInAt)}
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredUsers.map((record) => {
+                    const badge = planBadge(record);
+                    return (
+                      <tr key={record.userId}>
+                        <td className={styles.emailCell}>
+                          {record.email || 'No email'}
+                        </td>
+                        <td>
+                          <span className={badge.className}>{badge.label}</span>
+                        </td>
+                        <td className={`muted ${styles.mono}`}>
+                          {billingStatusLabel(record)}
+                        </td>
+                        <td className={`muted ${styles.mono}`}>
+                          {accessUntilLabel(record)}
+                        </td>
+                        <td className={`muted ${styles.mono}`}>
+                          {formatDate(record.signedUpAt)}
+                        </td>
+                        <td className={`muted ${styles.mono}`}>
+                          {formatDate(record.lastSignInAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

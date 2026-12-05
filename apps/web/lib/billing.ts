@@ -1,8 +1,10 @@
 import { AppError } from '@tikquick/shared';
 import { transaction } from './server';
 import {
+  isPermanentPremiumStatus,
   limitsFor,
   firstMonthPercentOff,
+  permanentRoleForEmail,
   premiumPlans,
   type PremiumPlan,
 } from '../../../packages/shared/src/plans';
@@ -61,24 +63,28 @@ function eligibleForFirstMonth(account?: {
   );
 }
 
-export async function entitlement(userId: string) {
+export async function entitlement(userId: string, email?: string | null) {
   return transaction(userId, async (db) => {
     const result = await db.query(
       'select status, access_until, test_access_until, stripe_subscription_id from billing_accounts where user_id=$1',
       [userId],
     );
     const row = result.rows[0];
+    const permanentRole = isPermanentPremiumStatus(row?.status)
+      ? row.status
+      : permanentRoleForEmail(email);
     const premium =
-      !!row &&
-      ((['active', 'trialing'].includes(row.status) &&
-        new Date(row.access_until).getTime() > Date.now()) ||
-        new Date(row.test_access_until).getTime() > Date.now());
+      Boolean(permanentRole) ||
+      (!!row &&
+        ((['active', 'trialing'].includes(row.status) &&
+          new Date(row.access_until).getTime() > Date.now()) ||
+          new Date(row.test_access_until).getTime() > Date.now()));
     return {
       ...limitsFor(premium),
-      status: row?.status || 'free',
-      access_until: row?.access_until || null,
+      status: permanentRole || row?.status || 'free',
+      access_until: permanentRole ? null : row?.access_until || null,
       first_month_offer: Boolean(
-        firstMonthCoupon() && eligibleForFirstMonth(row),
+        !permanentRole && firstMonthCoupon() && eligibleForFirstMonth(row),
       ),
     };
   });
@@ -109,7 +115,16 @@ export async function checkout(request: Request, userId: string) {
       [userId],
     );
     const account = rows[0];
-    if (['active', 'trialing', 'past_due', 'unpaid'].includes(account.status))
+    if (
+      [
+        'active',
+        'trialing',
+        'past_due',
+        'unpaid',
+        'owner',
+        'promoter',
+      ].includes(account.status)
+    )
       throw new AppError(
         'ALREADY_SUBSCRIBED',
         'Manage your existing subscription instead.',

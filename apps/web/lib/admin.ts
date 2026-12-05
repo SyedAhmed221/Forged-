@@ -1,6 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { AppError } from '@tikquick/shared';
 import { z } from 'zod';
+import {
+  isPermanentPremiumStatus,
+  permanentRoleForEmail,
+} from '../../../packages/shared/src/plans';
 import { database, rateLimit, user } from './server';
 import { packById } from './packs/catalog';
 import { ownerTestProduct } from './packs/owner-test';
@@ -80,6 +84,19 @@ export function computeUserPlan(
   row: RawUserBillingRow,
   nowMs = Date.now(),
 ): AdminUserRecord {
+  const permanentRole = isPermanentPremiumStatus(row.billingStatus)
+    ? row.billingStatus
+    : permanentRoleForEmail(row.email);
+  if (permanentRole) {
+    return {
+      ...row,
+      billingStatus: permanentRole,
+      accessUntil: null,
+      testAccessUntil: null,
+      plan: 'premium',
+      accessSource: permanentRole,
+    };
+  }
   const accessUntilMs = row.accessUntil
     ? new Date(row.accessUntil).getTime()
     : 0;
@@ -91,11 +108,8 @@ export function computeUserPlan(
   const hasTestAccess = testUntilMs > nowMs;
   const plan: 'premium' | 'free' =
     hasSubscriptionAccess || hasTestAccess ? 'premium' : 'free';
-  const accessSource: 'subscription' | 'test' | 'none' = hasSubscriptionAccess
-    ? 'subscription'
-    : hasTestAccess
-      ? 'test'
-      : 'none';
+  const accessSource: 'owner' | 'promoter' | 'subscription' | 'test' | 'none' =
+    hasSubscriptionAccess ? 'subscription' : hasTestAccess ? 'test' : 'none';
   return {
     ...row,
     plan,
@@ -107,10 +121,14 @@ export function summarizeUsers(users: AdminUserRecord[]): AdminUsersSummary {
   const totalUsers = users.length;
   let premiumUsers = 0;
   let activeSubscriptions = 0;
+  let ownerUsers = 0;
+  let promoterUsers = 0;
   let testAccessUsers = 0;
   for (const record of users) {
     if (record.plan === 'premium') premiumUsers++;
     if (record.accessSource === 'subscription') activeSubscriptions++;
+    if (record.accessSource === 'owner') ownerUsers++;
+    if (record.accessSource === 'promoter') promoterUsers++;
     if (record.accessSource === 'test') testAccessUsers++;
   }
   const freeUsers = totalUsers - premiumUsers;
@@ -122,6 +140,8 @@ export function summarizeUsers(users: AdminUserRecord[]): AdminUsersSummary {
     freeUsers,
     conversionRate,
     activeSubscriptions,
+    ownerUsers,
+    promoterUsers,
     testAccessUsers,
   };
 }

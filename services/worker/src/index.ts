@@ -118,8 +118,9 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
     ).rows[0];
     const premium =
       !!billing &&
-      ((['active', 'trialing'].includes(billing.status) &&
-        new Date(billing.access_until).getTime() > Date.now()) ||
+      (['owner', 'promoter'].includes(billing.status) ||
+        (['active', 'trialing'].includes(billing.status) &&
+          new Date(billing.access_until).getTime() > Date.now()) ||
         new Date(billing.test_access_until).getTime() > Date.now());
     const limits = limitsFor(premium);
     const allowedSize =

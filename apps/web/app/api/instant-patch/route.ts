@@ -135,7 +135,7 @@ async function requestPatch(
   );
 }
 
-export const POST = endpoint(async (request, userId) => {
+export const POST = endpoint(async (request, userId, identity) => {
   const key = process.env.TIKQUICK_API_KEY;
   if (!key) return { fallback: true };
   const fileSize = Number(request.headers.get('x-original-file-size'));
@@ -144,7 +144,7 @@ export const POST = endpoint(async (request, userId) => {
       'INVALID_REQUEST',
       'The original file size is required.',
     );
-  const limits = await entitlement(userId);
+  const limits = await entitlement(userId, identity?.email);
   if (fileSize > limits.bytes)
     throw new AppError('FILE_TOO_LARGE', 'The video exceeds your plan limit.');
   let prefix: ArrayBuffer;

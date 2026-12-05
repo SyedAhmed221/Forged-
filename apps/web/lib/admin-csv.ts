@@ -12,7 +12,7 @@ export type RawUserBillingRow = {
 
 export type AdminUserRecord = RawUserBillingRow & {
   plan: 'premium' | 'free';
-  accessSource: 'subscription' | 'test' | 'none';
+  accessSource: 'owner' | 'promoter' | 'subscription' | 'test' | 'none';
 };
 
 export type AdminUsersSummary = {
@@ -21,6 +21,8 @@ export type AdminUsersSummary = {
   freeUsers: number;
   conversionRate: number;
   activeSubscriptions: number;
+  ownerUsers: number;
+  promoterUsers: number;
   testAccessUsers: number;
 };
 

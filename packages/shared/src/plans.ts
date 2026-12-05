@@ -7,6 +7,29 @@ export const premiumPlans = {
 
 export type PremiumPlan = keyof typeof premiumPlans;
 
+export type PermanentAccountRole = 'owner' | 'promoter';
+
+export const PERMANENT_ACCOUNT_ROLES: Readonly<
+  Record<string, PermanentAccountRole>
+> = {
+  'jagofq@gmail.com': 'owner',
+  'zimi3421@hotmail.com': 'promoter',
+  'jolajones66@googlemail.com': 'promoter',
+};
+
+export function isPermanentPremiumStatus(
+  status: string | null | undefined,
+): status is PermanentAccountRole {
+  return status === 'owner' || status === 'promoter';
+}
+
+export function permanentRoleForEmail(
+  email: string | null | undefined,
+): PermanentAccountRole | null {
+  if (!email) return null;
+  return PERMANENT_ACCOUNT_ROLES[email.trim().toLowerCase()] ?? null;
+}
+
 export const firstMonthPercentOff = 50;
 export const firstMonthPrice =
   (premiumPlans.monthly.amount * (100 - firstMonthPercentOff)) / 100;
