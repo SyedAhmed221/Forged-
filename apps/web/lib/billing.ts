@@ -2,9 +2,11 @@ import { AppError } from '@tikquick/shared';
 import { transaction } from './server';
 import {
   limitsFor,
+  firstMonthPercentOff,
   premiumPlans,
   type PremiumPlan,
 } from '../../../packages/shared/src/plans';
+import { firstMonthCoupon } from './subscription-offer';
 
 export async function stripe(
   path: string,
@@ -43,10 +45,26 @@ export function liveBilling() {
   return process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') === true;
 }
 
+function eligibleForFirstMonth(account?: {
+  status: string;
+  stripe_subscription_id: string | null;
+  test_access_until: string | Date | null;
+}) {
+  return (
+    !account ||
+    (account.status === 'free' &&
+      !account.stripe_subscription_id &&
+      !(
+        account.test_access_until &&
+        new Date(account.test_access_until).getTime() > Date.now()
+      ))
+  );
+}
+
 export async function entitlement(userId: string) {
   return transaction(userId, async (db) => {
     const result = await db.query(
-      'select status, access_until, test_access_until from billing_accounts where user_id=$1',
+      'select status, access_until, test_access_until, stripe_subscription_id from billing_accounts where user_id=$1',
       [userId],
     );
     const row = result.rows[0];
@@ -59,6 +77,9 @@ export async function entitlement(userId: string) {
       ...limitsFor(premium),
       status: row?.status || 'free',
       access_until: row?.access_until || null,
+      first_month_offer: Boolean(
+        firstMonthCoupon() && eligibleForFirstMonth(row),
+      ),
     };
   });
 }
@@ -84,24 +105,51 @@ export async function checkout(request: Request, userId: string) {
       [userId],
     );
     const { rows } = await db.query(
-      'select stripe_customer_id,status,checkout_id from billing_accounts where user_id=$1 for update',
+      'select stripe_customer_id,stripe_subscription_id,status,checkout_id,test_access_until from billing_accounts where user_id=$1 for update',
       [userId],
     );
-    if (['active', 'trialing', 'past_due', 'unpaid'].includes(rows[0].status))
+    const account = rows[0];
+    if (['active', 'trialing', 'past_due', 'unpaid'].includes(account.status))
       throw new AppError(
         'ALREADY_SUBSCRIBED',
         'Manage your existing subscription instead.',
       );
-    if (rows[0].checkout_id) {
-      const previous = await stripe(`checkout/sessions/${rows[0].checkout_id}`);
-      if (previous.status === 'open') return { url: previous.url };
+    const coupon =
+      plan === 'monthly' && eligibleForFirstMonth(account)
+        ? firstMonthCoupon()
+        : undefined;
+    if (account.checkout_id) {
+      const previous = await stripe(`checkout/sessions/${account.checkout_id}`);
+      if (previous.status === 'open') {
+        const previousCoupon = previous.metadata?.forged_first_month_coupon;
+        if (
+          previousCoupon === coupon &&
+          (!previous.metadata?.forged_plan ||
+            previous.metadata.forged_plan === plan)
+        )
+          return { url: previous.url };
+        await stripe(`checkout/sessions/${account.checkout_id}/expire`, {});
+      }
       if (previous.status === 'complete')
         throw new AppError(
           'PAYMENT_PENDING',
           'Your payment is being confirmed. Please refresh shortly.',
         );
     }
-    let customerId = rows[0].stripe_customer_id;
+    if (coupon) {
+      const offer = await stripe(`coupons/${encodeURIComponent(coupon)}`);
+      if (
+        !offer.valid ||
+        offer.percent_off !== firstMonthPercentOff ||
+        offer.duration !== 'once'
+      )
+        throw new AppError(
+          'BILLING_UNAVAILABLE',
+          'The first-month offer is temporarily unavailable. Please try again.',
+          503,
+        );
+    }
+    let customerId = account.stripe_customer_id;
     if (!customerId) {
       const created = await stripe(
         'customers',
@@ -120,6 +168,11 @@ export async function checkout(request: Request, userId: string) {
       customer: customerId,
       'line_items[0][price]': price,
       'line_items[0][quantity]': '1',
+      'metadata[forged_plan]': plan,
+      ...(coupon && {
+        'discounts[0][coupon]': coupon,
+        'metadata[forged_first_month_coupon]': coupon,
+      }),
       client_reference_id: userId,
       'subscription_data[metadata][forged_user_id]': userId,
       success_url: `${origin}/subscription?checkout=success`,
@@ -153,4 +206,3 @@ export async function portal(_request: Request, userId: string) {
   });
   return { url: session.url };
 }
-

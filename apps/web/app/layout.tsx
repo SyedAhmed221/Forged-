@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import './globals.css';
 import { Shell } from '../components/shell';
+import { firstMonthCoupon } from '../lib/subscription-offer';
 
 const barlow = Barlow({
   subsets: ['latin'],
@@ -44,7 +45,9 @@ export default function RootLayout({
       className={`${barlow.variable} ${michroma.variable} ${jetBrainsMono.variable}`}
     >
       <body>
-        <Shell>{children}</Shell>
+        <Shell firstMonthOfferEnabled={Boolean(firstMonthCoupon())}>
+          {children}
+        </Shell>
         <Analytics />
         <SpeedInsights />
       </body>

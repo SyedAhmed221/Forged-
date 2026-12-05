@@ -10,9 +10,38 @@ import {
 import { HeroComparison } from '../components/hero-comparison';
 import { DISCORD_INVITE_URL, DiscordIcon } from '../components/discord-icon';
 import { Button } from '../components/ui/button';
+import {
+  firstMonthPrice,
+  premiumPlans,
+} from '../../../packages/shared/src/plans';
+import { firstMonthCoupon } from '../lib/subscription-offer';
+
 export default function Home() {
   return (
     <div className="page landing">
+      {firstMonthCoupon() && (
+        <section
+          className="premium-announcement"
+          aria-labelledby="premium-offer-heading"
+        >
+          <div>
+            <h2 id="premium-offer-heading">
+              Your first month of Premium is half price
+            </h2>
+            <p>
+              <strong>£{(firstMonthPrice / 100).toFixed(2)}</strong> for your
+              first month, then £{premiumPlans.monthly.amount / 100}/month. For
+              first-time Premium subscribers.
+            </p>
+          </div>
+          <Link
+            href="/subscription#monthly-plan"
+            className="premium-announcement-link"
+          >
+            Get half-price Premium <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+        </section>
+      )}
       <div className="eyebrow">
         <span className="tiny-line" />
         THE FINAL STEP IN YOUR WORKFLOW

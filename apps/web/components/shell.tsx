@@ -2,6 +2,7 @@
 import Link, { type LinkProps } from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import {
   LayoutDashboard,
   WandSparkles,
@@ -21,6 +22,7 @@ import { authClient } from '../lib/client';
 import { Button } from './ui/button';
 import { BrandLogo } from './brand-logo';
 import { DISCORD_INVITE_URL, DiscordIcon } from './discord-icon';
+import { FirstMonthOfferDialog } from './first-month-offer-dialog';
 const navigation = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/optimize', label: 'Optimize video', icon: WandSparkles },
@@ -30,7 +32,13 @@ const navigation = [
   { href: '/subscription', label: 'Subscription', icon: ShieldCheck },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
-export function Shell({ children }: { children: React.ReactNode }) {
+export function Shell({
+  children,
+  firstMonthOfferEnabled,
+}: {
+  children: React.ReactNode;
+  firstMonthOfferEnabled: boolean;
+}) {
   const path = usePathname();
   const inPacks = path === '/packs' || path.startsWith('/packs/');
   // A new document applies the packs-only PayPal content security policy.
@@ -41,7 +49,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       event.preventDefault();
       window.location.assign(href);
     };
-  const [email, setEmail] = useState<string>();
+  const [session, setSession] = useState<Session | null>(null);
+  const email = session?.user.email;
   const [isAdmin, setIsAdmin] = useState(false);
   const [open, setOpen] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
@@ -114,11 +123,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (!auth) return;
     let disposed = false;
     let version = 0;
-    async function syncSession(
-      session: { user: { email?: string }; access_token?: string } | null,
-    ) {
+    async function syncSession(session: Session | null) {
+      if (disposed) return;
       const current = ++version;
-      setEmail(session?.user.email);
+      setSession(session);
       if (!session?.access_token) {
         setIsAdmin(false);
         return;
@@ -144,6 +152,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
       data.subscription.unsubscribe();
     };
   }, []);
+  const firstMonthOffer =
+    firstMonthOfferEnabled &&
+    !open &&
+    session?.user.id &&
+    (path === '/' || path === '/dashboard' || path === '/optimize') ? (
+      <FirstMonthOfferDialog
+        key={session.user.id}
+        userId={session.user.id}
+        accessToken={session.access_token}
+      />
+    ) : null;
   if (path === '/' || path === '/faq') {
     return (
       <div className="marketing-shell">
@@ -180,6 +199,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </Button>
         </header>
         <main>{children}</main>
+        {firstMonthOffer}
         <footer className="marketing-footer">
           <span className="footer-brand">
             <BrandLogo />© {new Date().getFullYear()} Forged Studio
@@ -203,6 +223,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
   return (
     <div className="app-shell">
+      {firstMonthOffer}
       {open && (
         <button
           type="button"

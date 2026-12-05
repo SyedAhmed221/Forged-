@@ -2703,6 +2703,108 @@ input[type='range'] {
   margin: auto;
   padding-top: 65px;
 }
+.marketing-shell .landing:has(> .premium-announcement) {
+  padding-top: clamp(16px, 3vw, 36px);
+}
+.premium-announcement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  margin-bottom: clamp(28px, 5vw, 52px);
+  padding: clamp(16px, 3vw, 30px);
+  border: 1px solid #a68542;
+  border-inline-start: 4px solid #f4cc76;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #382a16, #1c1812 72%);
+}
+.premium-announcement h2,
+.premium-offer-dialog h2 {
+  margin: 0;
+  color: #fff5df;
+  font:
+    700 clamp(22px, 3.2vw, 32px)/1.15 var(--font-barlow),
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.premium-announcement p,
+.premium-offer-dialog p {
+  margin: 8px 0 0;
+  color: #e5d8c1;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.premium-announcement p strong,
+.premium-offer-dialog p strong {
+  color: #fff5df;
+}
+.premium-announcement-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 8px;
+  background: #f4cc76;
+  color: #211607;
+  font-weight: 700;
+}
+.premium-announcement-link:hover {
+  background: #ffe5a7;
+}
+.premium-offer-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 48px clamp(20px, 5vw, 32px) 26px;
+  overflow: auto;
+  border: 1px solid #a68542;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #352615, #191611 72%);
+  color: #fff5df;
+  box-shadow: 0 20px 72px #000a;
+}
+.premium-offer-dialog::backdrop {
+  background: #000a;
+}
+.premium-offer-close {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+}
+.premium-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 24px;
+}
+.premium-offer-later {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.premium-offer-close:hover,
+.premium-offer-later:hover {
+  background: #f4cc761a;
+}
+.premium-announcement-link:focus-visible,
+.premium-offer-dialog button:focus-visible {
+  outline: 2px solid #fff5df;
+  outline-offset: 3px;
+}
+#monthly-plan {
+  scroll-margin-top: 96px;
+}
 .marketing-footer {
   max-width: 1176px;
   margin: 48px auto 0;

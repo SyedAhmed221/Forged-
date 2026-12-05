@@ -1,7 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/client';
-import { premiumPlans } from '../../../packages/shared/src/plans';
+import {
+  firstMonthPrice,
+  premiumPlans,
+} from '../../../packages/shared/src/plans';
 import { Button } from './ui/button';
 import Link from 'next/link';
 import {
@@ -12,17 +15,29 @@ import {
   LoaderCircle,
 } from 'lucide-react';
 
-export function Subscription({ live = false }: { live?: boolean }) {
+export function Subscription({
+  live = false,
+  offerEnabled = false,
+}: {
+  live?: boolean;
+  offerEnabled?: boolean;
+}) {
   const [tier, setTier] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [eligibleForOffer, setEligibleForOffer] = useState(false);
   const [accessUntil, setAccessUntil] = useState<string | null>(null);
   useEffect(() => {
-    void api<{ tier: string; access_until: string | null }>('/api/billing')
+    void api<{
+      tier: string;
+      access_until: string | null;
+      first_month_offer: boolean;
+    }>('/api/billing')
       .then((r) => {
         setTier(r.tier);
         setAccessUntil(r.access_until);
+        setEligibleForOffer(r.first_month_offer);
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -192,43 +207,72 @@ export function Subscription({ live = false }: { live?: boolean }) {
         <p>Same Premium features. Choose how often you pay.</p>
       </div>
       <div className="subscription-prices">
-        {Object.entries(premiumPlans).map(([id, plan]) => (
-          <section
-            className={`subscription-price-card ${id === 'yearly' ? 'best-value' : ''}`}
-            key={id}
-          >
-            {id === 'yearly' && (
-              <span className="subscription-value">BEST VALUE</span>
-            )}
-            <h3>{plan.label}</h3>
-            <div className="subscription-price">
-              £{plan.amount / 100}
-              <span> / {plan.label.toLowerCase()}</span>
-            </div>
-            <p className="subscription-monthly">
-              £{(plan.amount / 100 / plan.months).toFixed(2)} per month
-              equivalent
-            </p>
-            <p>
-              Renews every{' '}
-              {plan.months === 12
-                ? 'year'
-                : `${plan.months} month${plan.months === 1 ? '' : 's'}`}{' '}
-              until cancelled.
-            </p>
-            <Button
-              disabled={busy || !tier || tier === 'premium'}
-              onClick={() => void open('/api/billing/checkout', id)}
+        {Object.entries(premiumPlans).map(([id, plan]) => {
+          const introductoryPrice =
+            offerEnabled && id === 'monthly' && (!tier || eligibleForOffer);
+          return (
+            <section
+              className={`subscription-price-card ${id === 'yearly' ? 'best-value' : ''}`}
+              id={id === 'monthly' ? 'monthly-plan' : undefined}
+              key={id}
             >
-              {busy
-                ? 'Opening Stripe…'
-                : tier === 'premium'
-                  ? 'Premium active'
-                  : 'Get Premium'}
-              {!busy && tier !== 'premium' && <ArrowUpRight size={16} />}
-            </Button>
-          </section>
-        ))}
+              {id === 'yearly' && (
+                <span className="subscription-value">BEST VALUE</span>
+              )}
+              <h3>{plan.label}</h3>
+              <div className="subscription-price">
+                £
+                {introductoryPrice
+                  ? (firstMonthPrice / 100).toFixed(2)
+                  : plan.amount / 100}
+                <span>
+                  {introductoryPrice
+                    ? ' / first month'
+                    : ` / ${plan.label.toLowerCase()}`}
+                </span>
+              </div>
+              <p className="subscription-monthly">
+                {introductoryPrice ? (
+                  <>
+                    Then £{plan.amount / 100}/month. First-time Premium
+                    subscribers only.
+                  </>
+                ) : (
+                  <>
+                    £{(plan.amount / 100 / plan.months).toFixed(2)} per month
+                    equivalent
+                  </>
+                )}
+              </p>
+              <p>
+                Renews every{' '}
+                {plan.months === 12
+                  ? 'year'
+                  : `${plan.months} month${plan.months === 1 ? '' : 's'}`}{' '}
+                until cancelled.
+              </p>
+              {introductoryPrice && !loading && !tier ? (
+                <Button asChild>
+                  <Link href="/login">
+                    Sign in to get the offer <ArrowUpRight size={16} />
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  disabled={busy || !tier || tier === 'premium'}
+                  onClick={() => void open('/api/billing/checkout', id)}
+                >
+                  {busy
+                    ? 'Opening Stripe…'
+                    : tier === 'premium'
+                      ? 'Premium active'
+                      : 'Get Premium'}
+                  {!busy && tier !== 'premium' && <ArrowUpRight size={16} />}
+                </Button>
+              )}
+            </section>
+          );
+        })}
       </div>
       <div className="subscription-footnote">
         <ShieldCheck size={18} />

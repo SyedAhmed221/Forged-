@@ -7,6 +7,10 @@ export const premiumPlans = {
 
 export type PremiumPlan = keyof typeof premiumPlans;
 
+export const firstMonthPercentOff = 50;
+export const firstMonthPrice =
+  (premiumPlans.monthly.amount * (100 - firstMonthPercentOff)) / 100;
+
 export const PREMIUM_INPUT_BYTES = 400_000_000;
 
 export function limitsFor(premium: boolean) {

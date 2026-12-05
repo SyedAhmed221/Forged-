@@ -1,4 +1,5 @@
 import { Subscription } from '../../components/subscription';
+import { firstMonthCoupon } from '../../lib/subscription-offer';
 
 export default function SubscriptionPage() {
   return (
@@ -12,6 +13,7 @@ export default function SubscriptionPage() {
       </div>
       <Subscription
         live={process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') === true}
+        offerEnabled={Boolean(firstMonthCoupon())}
       />
     </div>
   );
