@@ -4,7 +4,10 @@ import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import './globals.css';
 import { Shell } from '../components/shell';
-import { firstMonthCoupon } from '../lib/subscription-offer';
+import {
+  firstMonthCoupon,
+  firstMonthOfferEndsAt,
+} from '../lib/subscription-offer';
 
 const barlow = Barlow({
   subsets: ['latin'],
@@ -39,13 +42,18 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const offerEnabled = Boolean(firstMonthCoupon());
+  const offerEndsAt = offerEnabled ? firstMonthOfferEndsAt() : null;
   return (
     <html
       lang="en"
       className={`${barlow.variable} ${michroma.variable} ${jetBrainsMono.variable}`}
     >
       <body>
-        <Shell firstMonthOfferEnabled={Boolean(firstMonthCoupon())}>
+        <Shell
+          firstMonthOfferEnabled={offerEnabled}
+          firstMonthOfferEndsAt={offerEndsAt}
+        >
           {children}
         </Shell>
         <Analytics />

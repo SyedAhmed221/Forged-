@@ -2,9 +2,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/client';
 import {
+  firstMonthPercentOff,
   firstMonthPrice,
   premiumPlans,
 } from '../../../packages/shared/src/plans';
+import { OfferCountdown } from './offer-countdown';
 import { Button } from './ui/button';
 import Link from 'next/link';
 import {
@@ -18,9 +20,11 @@ import {
 export function Subscription({
   live = false,
   offerEnabled = false,
+  offerEndsAt = null,
 }: {
   live?: boolean;
   offerEnabled?: boolean;
+  offerEndsAt?: string | null;
 }) {
   const [tier, setTier] = useState('');
   const [status, setStatus] = useState('');
@@ -235,23 +239,36 @@ export function Subscription({
               {id === 'yearly' && (
                 <span className="subscription-value">BEST VALUE</span>
               )}
+              {introductoryPrice && (
+                <span className="subscription-offer-pill">
+                  LIMITED · {firstMonthPercentOff}% OFF
+                </span>
+              )}
               <h3>{plan.label}</h3>
               <div className="subscription-price">
                 £
                 {introductoryPrice
                   ? (firstMonthPrice / 100).toFixed(2)
                   : plan.amount / 100}
+                {introductoryPrice && (
+                  <s className="subscription-price-was">£{plan.amount / 100}</s>
+                )}
                 <span>
                   {introductoryPrice
                     ? ' / first month'
                     : ` / ${plan.label.toLowerCase()}`}
                 </span>
               </div>
+              {introductoryPrice && offerEndsAt && (
+                <div className="subscription-offer-timer">
+                  <OfferCountdown endsAt={offerEndsAt} compact />
+                </div>
+              )}
               <p className="subscription-monthly">
                 {introductoryPrice ? (
                   <>
-                    Then £{plan.amount / 100}/month. First-time Premium
-                    subscribers only.
+                    Limited-time sale — then £{plan.amount / 100}/month.
+                    First-time Premium subscribers only.
                   </>
                 ) : (
                   <>

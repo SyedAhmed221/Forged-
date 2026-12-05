@@ -1,7 +1,12 @@
 import { Subscription } from '../../components/subscription';
-import { firstMonthCoupon } from '../../lib/subscription-offer';
+import {
+  firstMonthCoupon,
+  firstMonthOfferEndsAt,
+} from '../../lib/subscription-offer';
 
 export default function SubscriptionPage() {
+  const offerEnabled = Boolean(firstMonthCoupon());
+  const offerEndsAt = offerEnabled ? firstMonthOfferEndsAt() : null;
   return (
     <div className="page subscription-page">
       <div className="page-heading">
@@ -13,7 +18,8 @@ export default function SubscriptionPage() {
       </div>
       <Subscription
         live={process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') === true}
-        offerEnabled={Boolean(firstMonthCoupon())}
+        offerEnabled={offerEnabled}
+        offerEndsAt={offerEndsAt}
       />
     </div>
   );

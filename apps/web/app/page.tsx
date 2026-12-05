@@ -9,37 +9,57 @@ import {
 } from 'lucide-react';
 import { HeroComparison } from '../components/hero-comparison';
 import { DISCORD_INVITE_URL, DiscordIcon } from '../components/discord-icon';
+import { OfferCountdown } from '../components/offer-countdown';
 import { Button } from '../components/ui/button';
 import {
+  firstMonthPercentOff,
   firstMonthPrice,
   premiumPlans,
 } from '../../../packages/shared/src/plans';
-import { firstMonthCoupon } from '../lib/subscription-offer';
+import {
+  firstMonthCoupon,
+  firstMonthOfferEndsAt,
+} from '../lib/subscription-offer';
 
 export default function Home() {
+  const offerActive = Boolean(firstMonthCoupon());
+  const offerEndsAt = offerActive ? firstMonthOfferEndsAt() : null;
   return (
     <div className="page landing">
-      {firstMonthCoupon() && (
+      {offerActive && (
         <section
           className="premium-announcement"
           aria-labelledby="premium-offer-heading"
         >
-          <div>
+          <div className="premium-announcement-copy">
+            <span className="premium-announcement-kicker">
+              <span className="offer-live-dot" aria-hidden="true" />
+              LIMITED-TIME SALE · {firstMonthPercentOff}% OFF FIRST MONTH
+            </span>
             <h2 id="premium-offer-heading">
               Your first month of Premium is half price
             </h2>
             <p>
-              <strong>£{(firstMonthPrice / 100).toFixed(2)}</strong> for your
-              first month, then £{premiumPlans.monthly.amount / 100}/month. For
-              first-time Premium subscribers.
+              Unlock 4K, 120 FPS, 400 MB uploads and unlimited passes for{' '}
+              <strong>£{(firstMonthPrice / 100).toFixed(2)}</strong>{' '}
+              <span className="premium-strike">
+                £{premiumPlans.monthly.amount / 100}
+              </span>{' '}
+              your first month, then £{premiumPlans.monthly.amount / 100}/month.
+              Limited launch offer for first-time Premium subscribers — cancel
+              anytime.
             </p>
           </div>
-          <Link
-            href="/subscription#monthly-plan"
-            className="premium-announcement-link"
-          >
-            Get half-price Premium <ArrowUpRight size={16} aria-hidden="true" />
-          </Link>
+          <div className="premium-announcement-aside">
+            {offerEndsAt && <OfferCountdown endsAt={offerEndsAt} />}
+            <Link
+              href="/subscription#monthly-plan"
+              className="premium-announcement-link"
+            >
+              Claim {firstMonthPercentOff}% off{' '}
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
         </section>
       )}
       <div className="eyebrow">

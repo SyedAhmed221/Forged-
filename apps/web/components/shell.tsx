@@ -35,9 +35,11 @@ const navigation = [
 export function Shell({
   children,
   firstMonthOfferEnabled,
+  firstMonthOfferEndsAt = null,
 }: {
   children: React.ReactNode;
   firstMonthOfferEnabled: boolean;
+  firstMonthOfferEndsAt?: string | null;
 }) {
   const path = usePathname();
   const inPacks = path === '/packs' || path.startsWith('/packs/');
@@ -201,6 +203,7 @@ export function Shell({
         key={session.user.id}
         userId={session.user.id}
         accessToken={session.access_token}
+        endsAt={firstMonthOfferEndsAt}
       />
     ) : null;
   if (path === '/' || path === '/faq') {

@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkout } from '../apps/web/lib/billing';
+import {
+  firstMonthCoupon,
+  firstMonthOfferEndsAt,
+} from '../apps/web/lib/subscription-offer';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('../apps/web/lib/server', () => ({
@@ -65,3 +69,20 @@ it.each([
     expect(discount).toBe(expected);
   },
 );
+
+it('returns the 5-day default offer end date and respects STRIPE_FIRST_MONTH_OFFER_ENDS_AT', () => {
+  vi.stubEnv('STRIPE_PRICE_MONTHLY', 'price_monthly');
+  vi.stubEnv('STRIPE_FIRST_MONTH_COUPON', 'intro');
+
+  expect(firstMonthOfferEndsAt(Date.parse('2026-12-06T00:00:00Z'))).toBe(
+    '2026-12-10T23:59:59.000Z',
+  );
+  expect(firstMonthOfferEndsAt(Date.parse('2026-12-11T00:00:00Z'))).toBeNull();
+
+  vi.stubEnv('STRIPE_FIRST_MONTH_OFFER_ENDS_AT', '2026-12-15T12:00:00Z');
+  expect(firstMonthOfferEndsAt(Date.parse('2026-12-12T00:00:00Z'))).toBe(
+    '2026-12-15T12:00:00.000Z',
+  );
+  expect(firstMonthCoupon(Date.parse('2026-12-12T00:00:00Z'))).toBe('intro');
+  expect(firstMonthCoupon(Date.parse('2026-12-16T00:00:00Z'))).toBeUndefined();
+});
