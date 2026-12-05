@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type Job, formatBytes, stages } from '@tikquick/shared';
 import { api, authClient } from '../lib/client';
+import { MarketingPreference } from './marketing-preference';
 import { Button } from './ui/button';
 type Usage = {
   submitted_jobs: number;
@@ -605,6 +606,7 @@ export function Settings() {
           </div>
           <span className="small-tag">RESETS AT 00:00 UTC</span>
         </div>
+        <MarketingPreference />
       </section>
       <section className="panel settings-section">
         <h2>Privacy & storage</h2>

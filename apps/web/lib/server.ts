@@ -81,7 +81,11 @@ export async function rateLimit(userId: string) {
   });
 }
 export function endpoint(
-  fn: (request: Request, userId: string) => Promise<unknown>,
+  fn: (
+    request: Request,
+    userId: string,
+    identity: Awaited<ReturnType<typeof user>>,
+  ) => Promise<unknown>,
 ) {
   return async (request: Request) => {
     try {
@@ -92,7 +96,7 @@ export function endpoint(
           'Too many requests. Try again in a minute.',
           429,
         );
-      return NextResponse.json(await fn(request, identity.id), {
+      return NextResponse.json(await fn(request, identity.id, identity), {
         headers: { 'Cache-Control': 'no-store' },
       });
     } catch (e) {
