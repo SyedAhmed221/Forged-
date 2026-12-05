@@ -123,6 +123,7 @@ export function Shell({
     if (!auth) return;
     let disposed = false;
     let version = 0;
+    const syncedOptIn = new Set<string>();
     async function syncSession(session: Session | null) {
       if (disposed) return;
       const current = ++version;
@@ -130,6 +131,45 @@ export function Shell({
       if (!session?.access_token) {
         setIsAdmin(false);
         return;
+      }
+      const userId = session.user.id;
+      const wantsMetadataOptIn =
+        session.user.user_metadata?.marketing_opt_in === true &&
+        !session.user.user_metadata?.marketing_opt_in_synced;
+      let wantsStorageOptIn = false;
+      try {
+        wantsStorageOptIn =
+          sessionStorage.getItem('forged-signup-marketing-optin') === '1';
+      } catch {}
+      if (
+        userId &&
+        session.user.email_confirmed_at &&
+        (wantsMetadataOptIn || wantsStorageOptIn) &&
+        !syncedOptIn.has(userId)
+      ) {
+        syncedOptIn.add(userId);
+        try {
+          sessionStorage.removeItem('forged-signup-marketing-optin');
+        } catch {}
+        void fetch('/api/account/marketing', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ optedIn: true }),
+        })
+          .then(async (res) => {
+            if (res.ok && wantsMetadataOptIn) {
+              await auth?.auth.updateUser({
+                data: {
+                  marketing_opt_in: false,
+                  marketing_opt_in_synced: true,
+                },
+              });
+            }
+          })
+          .catch(() => {});
       }
       try {
         const res = await fetch('/api/admin/access', {

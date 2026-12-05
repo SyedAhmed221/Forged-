@@ -317,6 +317,7 @@ export function Login() {
   );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [discordBusy, setDiscordBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -344,6 +345,13 @@ export function Login() {
     try {
       const auth = authClient();
       if (!auth) throw new Error('Sign-in is unavailable.');
+      try {
+        if (mode === 'signup' && marketingOptIn) {
+          sessionStorage.setItem('forged-signup-marketing-optin', '1');
+        } else {
+          sessionStorage.removeItem('forged-signup-marketing-optin');
+        }
+      } catch {}
       const { error } = await auth.auth.signInWithOAuth({
         provider: 'discord',
         options: { redirectTo: window.location.origin + '/dashboard' },
@@ -392,12 +400,34 @@ export function Login() {
               password,
               options: {
                 emailRedirectTo: window.location.origin + '/dashboard',
+                ...(marketingOptIn ? { data: { marketing_opt_in: true } } : {}),
               },
             })
           : await auth.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
-      if (result.data.session) window.location.assign('/optimize');
-      else
+      if (result.data.session) {
+        if (mode === 'signup' && marketingOptIn) {
+          try {
+            const res = await fetch('/api/account/marketing', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${result.data.session.access_token}`,
+              },
+              body: JSON.stringify({ optedIn: true }),
+            });
+            if (res.ok) {
+              await auth.auth.updateUser({
+                data: {
+                  marketing_opt_in: false,
+                  marketing_opt_in_synced: true,
+                },
+              });
+            }
+          } catch {}
+        }
+        window.location.assign('/optimize');
+      } else
         setMessage('Check your email to confirm your account, then sign in.');
     } catch (e) {
       setMessage((e as Error).message);
@@ -458,6 +488,20 @@ export function Login() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 8 characters"
               />
+            </label>
+          )}
+          {mode === 'signup' && (
+            <label className="auth-optin">
+              <input
+                type="checkbox"
+                checked={marketingOptIn}
+                disabled={busy || discordBusy}
+                onChange={(e) => setMarketingOptIn(e.target.checked)}
+              />
+              <span>
+                Send me occasional offer emails and updates from Forge Quality
+                (optional — unsubscribe anytime).
+              </span>
             </label>
           )}
           <Button disabled={busy || discordBusy} type="submit">
@@ -529,6 +573,7 @@ export function Login() {
               disabled={busy || discordBusy}
               onClick={() => {
                 setMode(mode === 'signin' ? 'signup' : 'signin');
+                setMarketingOptIn(false);
                 setMessage('');
               }}
             >

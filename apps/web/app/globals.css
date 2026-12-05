@@ -1687,6 +1687,24 @@ td {
 .auth-panel input::placeholder {
   color: #6e6e6e;
 }
+.auth-panel label.auth-optin {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #b5b8c5;
+}
+.auth-panel label.auth-optin input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  margin: 3px 0 0;
+  flex-shrink: 0;
+  border-radius: 4px;
+  accent-color: #d6d9e5;
+}
 .auth-panel form > .button {
   margin-top: 5px;
 }
