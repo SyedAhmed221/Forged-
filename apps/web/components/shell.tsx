@@ -55,6 +55,7 @@ export function Shell({
   const email = session?.user.email;
   const [isAdmin, setIsAdmin] = useState(false);
   const [open, setOpen] = useState(false);
+  const [marketingMenuOpen, setMarketingMenuOpen] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -206,6 +207,22 @@ export function Shell({
         endsAt={firstMonthOfferEndsAt}
       />
     ) : null;
+  useEffect(() => {
+    if (!marketingMenuOpen) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMarketingMenuOpen(false);
+    };
+    const mobile = window.matchMedia('(max-width: 900px)');
+    const resize = () => {
+      if (!mobile.matches) setMarketingMenuOpen(false);
+    };
+    document.addEventListener('keydown', keydown);
+    mobile.addEventListener('change', resize);
+    return () => {
+      document.removeEventListener('keydown', keydown);
+      mobile.removeEventListener('change', resize);
+    };
+  }, [marketingMenuOpen]);
   if (path === '/' || path === '/faq') {
     return (
       <div className="marketing-shell">
@@ -214,31 +231,61 @@ export function Shell({
             href="/"
             className="marketing-brand"
             aria-label="Forge Quality home"
+            onClick={() => setMarketingMenuOpen(false)}
           >
             <BrandLogo />
             <span>FORGE QUALITY</span>
           </Link>
-          <nav aria-label="Homepage navigation">
-            <Link href="/subscription">Subscription</Link>
-            <Link href="/#workflow">How it works</Link>
-            <Link href="/packs" onNavigate={navigate('/packs')}>
+          <nav
+            id="marketing-navigation"
+            aria-label="Homepage navigation"
+            className={marketingMenuOpen ? 'is-open' : undefined}
+          >
+            <Link
+              href="/subscription"
+              onClick={() => setMarketingMenuOpen(false)}
+            >
+              Subscription
+            </Link>
+            <Link href="/#workflow" onClick={() => setMarketingMenuOpen(false)}>
+              How it works
+            </Link>
+            <Link
+              href="/packs"
+              onNavigate={navigate('/packs')}
+              onClick={() => setMarketingMenuOpen(false)}
+            >
               Forge Quality Packs
             </Link>
             <Link
               href="/faq"
               aria-current={path === '/faq' ? 'page' : undefined}
+              onClick={() => setMarketingMenuOpen(false)}
             >
               FAQ
             </Link>
-            <Link href={email ? '/dashboard' : '/login'}>
+            <Link
+              href={email ? '/dashboard' : '/login'}
+              onClick={() => setMarketingMenuOpen(false)}
+            >
               {email ? 'My workspace' : 'Sign in'}
             </Link>
           </nav>
           <Button asChild>
-            <Link href="/optimize">
+            <Link href="/optimize" onClick={() => setMarketingMenuOpen(false)}>
               Get started <ArrowUpRight size={14} />
             </Link>
           </Button>
+          <button
+            type="button"
+            className="marketing-menu-toggle"
+            aria-label={marketingMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={marketingMenuOpen}
+            aria-controls="marketing-navigation"
+            onClick={() => setMarketingMenuOpen((current) => !current)}
+          >
+            {marketingMenuOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
         </header>
         <main>{children}</main>
         {firstMonthOffer}
