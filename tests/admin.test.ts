@@ -129,23 +129,25 @@ describe('Admin user tier classification', () => {
       ),
     ).toMatchObject({ plan: 'premium', accessSource: 'test' });
 
-    expect(
-      computeUserPlan(
-        {
-          ...base,
-          email: 'jagofq@gmail.com',
-          billingStatus: 'free',
-          testAccessUntil: '2026-12-01T00:00:00Z',
-        },
-        now,
-      ),
-    ).toMatchObject({
-      plan: 'premium',
-      accessSource: 'owner',
-      billingStatus: 'owner',
-      accessUntil: null,
-      testAccessUntil: null,
-    });
+    for (const ownerEmail of ['jagofq@gmail.com', 'wvffles@gmail.com']) {
+      expect(
+        computeUserPlan(
+          {
+            ...base,
+            email: ownerEmail,
+            billingStatus: 'free',
+            testAccessUntil: '2026-12-01T00:00:00Z',
+          },
+          now,
+        ),
+      ).toMatchObject({
+        plan: 'premium',
+        accessSource: 'owner',
+        billingStatus: 'owner',
+        accessUntil: null,
+        testAccessUntil: null,
+      });
+    }
 
     for (const promoterEmail of [
       'Zimi3421@hotmail.com',
