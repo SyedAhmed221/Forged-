@@ -31,8 +31,8 @@ const jetBrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Forged — Your video, ready for what’s next.',
-    template: '%s · Forged',
+    default: 'Forge Quality — Your video, ready for what’s next.',
+    template: '%s · Forge Quality',
   },
   description:
     'A private workspace for TikTok upload optimization. Upload, optimize, and download your next video.',
