@@ -35,14 +35,13 @@
 .after {
   position: absolute;
   z-index: 2;
-  top: 12px;
-  padding: 5px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  top: 14px;
+  padding: 5px 11px;
   border-radius: 6px;
-  background: rgba(16, 18, 23, 0.84);
-  backdrop-filter: blur(6px);
-  color: #fff;
-  font-size: 12px;
+  background: rgba(10, 11, 14, 0.78);
+  backdrop-filter: blur(8px);
+  color: #f3f4f8;
+  font-size: 13px;
   font-weight: 600;
   pointer-events: none;
 }

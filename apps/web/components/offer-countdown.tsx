@@ -60,22 +60,21 @@ export function OfferCountdown({
         className="offer-countdown-compact"
         aria-label="Limited offer time remaining"
       >
-        <span className="offer-live-dot" aria-hidden="true" />
         <span>
           Ends in{' '}
           {remaining
             ? `${remaining.days}d ${pad2(remaining.hours)}h ${pad2(remaining.minutes)}m ${pad2(remaining.seconds)}s`
-            : '—'}
+            : '--'}
         </span>
       </span>
     );
   }
 
   const units = [
-    { label: 'DAYS', value: remaining ? pad2(remaining.days) : '--' },
-    { label: 'HRS', value: remaining ? pad2(remaining.hours) : '--' },
-    { label: 'MIN', value: remaining ? pad2(remaining.minutes) : '--' },
-    { label: 'SEC', value: remaining ? pad2(remaining.seconds) : '--' },
+    { label: 'Days', value: remaining ? pad2(remaining.days) : '--' },
+    { label: 'Hours', value: remaining ? pad2(remaining.hours) : '--' },
+    { label: 'Min', value: remaining ? pad2(remaining.minutes) : '--' },
+    { label: 'Sec', value: remaining ? pad2(remaining.seconds) : '--' },
   ];
 
   return (
@@ -84,10 +83,7 @@ export function OfferCountdown({
       role="timer"
       aria-label="50% off sale countdown"
     >
-      <span className="offer-countdown-label">
-        <span className="offer-live-dot" aria-hidden="true" />
-        SALE ENDS IN
-      </span>
+      <span className="offer-countdown-label">Sale ends in</span>
       <div className="offer-countdown-grid">
         {units.map((unit, index) => (
           <div className="offer-countdown-group" key={unit.label}>

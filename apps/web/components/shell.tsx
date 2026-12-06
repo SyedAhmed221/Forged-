@@ -221,7 +221,6 @@ export function Shell({
           <nav aria-label="Homepage navigation">
             <Link href="/subscription">Subscription</Link>
             <Link href="/#workflow">How it works</Link>
-            <Link href="/optimize">Optimize</Link>
             <Link href="/packs" onNavigate={navigate('/packs')}>
               Forge Quality Packs
             </Link>
