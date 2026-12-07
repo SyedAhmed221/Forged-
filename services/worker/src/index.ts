@@ -12,7 +12,7 @@ import {
   toFile,
   remove,
 } from '../../../packages/shared/src/storage';
-import { TikQuick } from './providers/tikquick';
+import { TikQuick, type ProviderTimings } from './providers/tikquick';
 import { inspectMedia, compressToLimit } from './media';
 import { limitsFor } from '../../../packages/shared/src/plans';
 import { inspectProviderMedia } from './provider-media';
@@ -126,6 +126,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
   let completionStarted = false;
   let outputValidationStarted = false;
   let encoderServer: string | undefined;
+  let providerTimings: ProviderTimings = {};
   const jobStartedAt = Date.now();
   try {
     const downloadStartedAt = Date.now();
@@ -203,6 +204,9 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       },
       onEncoderSelected: (origin: string) => {
         encoderServer = origin;
+      },
+      onTimings: (timings: ProviderTimings) => {
+        providerTimings = timings;
       },
     };
     const source = {
@@ -308,6 +312,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
           job_id: job.id,
           use_encoder: job.use_encoder,
           ...(encoderServer ? { encoder_server: encoderServer } : {}),
+          ...providerTimings,
           oversized,
           input_bytes: Number(job.input_size_bytes),
           output_bytes: bytes,
@@ -359,6 +364,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
         job_id: job.id,
         code,
         ...(encoderServer ? { encoder_server: encoderServer } : {}),
+        ...providerTimings,
         error_name: e instanceof Error ? e.name : typeof e,
         error_detail: e instanceof Error ? e.message.slice(0, 240) : undefined,
       }),
@@ -436,7 +442,7 @@ while (!stop.signal.aborted) {
     }
   }
   if (!processedJob || !dbHealthy)
-    await delay(2000, undefined, { signal: stop.signal }).catch(() => {});
+    await delay(1000, undefined, { signal: stop.signal }).catch(() => {});
 }
 server.close();
 await workerPool.end();

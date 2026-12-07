@@ -310,68 +310,70 @@ export function unsupportedTwoChannelAudioFilters(
     ]);
 }
 
-export async function inspectMedia(
+export function parseFfmpegFrameCount(output: string): number | undefined {
+  let frames: number | undefined;
+  for (const line of output.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('frame=')) {
+      const value = Number(trimmed.slice('frame='.length).trim());
+      if (Number.isSafeInteger(value) && value > 0) frames = value;
+    }
+  }
+  return frames;
+}
+
+export async function decodeMedia(
   path: string,
+  metadata: MediaMetadata,
   signal: AbortSignal,
-  fullDecode = false,
   providerHeader = false,
-) {
-  try {
-    const result = await exec(
-      process.env.FFPROBE_PATH || 'ffprobe',
+): Promise<number | undefined> {
+  const decode = (audioFilters: string[] = []) =>
+    exec(
+      process.env.FFMPEG_PATH || 'ffmpeg',
       [
         '-v',
         'error',
+        '-xerror',
+        '-nostats',
         '-protocol_whitelist',
         'file,pipe',
-        '-show_format',
-        '-show_streams',
-        '-of',
-        'json',
+        '-skip_loop_filter',
+        'all',
+        '-i',
         path,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a?',
+        ...audioFilters,
+        '-fps_mode',
+        'passthrough',
+        '-progress',
+        'pipe:1',
+        '-f',
+        'null',
+        '-',
       ],
-      { signal, timeout: 60000, maxBuffer: 1024 * 1024 },
+      { signal, timeout: 15 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 },
     );
-    const metadata = validateProbe(JSON.parse(result.stdout), providerHeader);
-    if (fullDecode) {
-      const decode = (audioFilters: string[] = []) =>
-        exec(
-          process.env.FFMPEG_PATH || 'ffmpeg',
-          [
-            '-v',
-            'error',
-            '-xerror',
-            '-protocol_whitelist',
-            'file,pipe',
-            '-i',
-            path,
-            '-map',
-            '0:v:0',
-            '-map',
-            '0:a?',
-            ...audioFilters,
-            '-f',
-            'null',
-            '-',
-          ],
-          { signal, timeout: 15 * 60 * 1000, maxBuffer: 1024 * 1024 },
-        );
-      try {
-        await decode();
-      } catch (error) {
-        signal.throwIfAborted();
-        const stderr = (error as { stderr?: string }).stderr ?? '';
-        const filters = providerHeader
-          ? unsupportedTwoChannelAudioFilters(stderr, metadata.streams)
-          : [];
-        // Some patched AAC streams decode to exotic 2-channel layouts such as
-        // SL+SR or LFE+LFE2 (even when container metadata reports 1 channel).
-        // Map both channels for the null sink only, then require a complete strict decode.
-        if (!filters.length) throw error;
-        await decode(filters);
-      }
+  try {
+    let result: { stdout: string; stderr: string };
+    try {
+      result = await decode();
+    } catch (error) {
+      signal.throwIfAborted();
+      const stderr = (error as { stderr?: string }).stderr ?? '';
+      const filters = providerHeader
+        ? unsupportedTwoChannelAudioFilters(stderr, metadata.streams)
+        : [];
+      // Some patched AAC streams decode to exotic 2-channel layouts such as
+      // SL+SR or LFE+LFE2 (even when container metadata reports 1 channel).
+      // Map both channels for the null sink only, then require a complete strict decode.
+      if (!filters.length) throw error;
+      result = await decode(filters);
     }
-    return metadata;
+    return parseFfmpegFrameCount(result.stdout);
   } catch (e) {
     signal.throwIfAborted();
     if (e instanceof AppError) throw e;
@@ -389,4 +391,49 @@ export async function inspectMedia(
       'Media validation failed. The file must contain a playable video.',
     );
   }
+}
+
+export async function inspectMedia(
+  path: string,
+  signal: AbortSignal,
+  fullDecode = false,
+  providerHeader = false,
+) {
+  let metadata: MediaMetadata;
+  try {
+    const result = await exec(
+      process.env.FFPROBE_PATH || 'ffprobe',
+      [
+        '-v',
+        'error',
+        '-protocol_whitelist',
+        'file,pipe',
+        '-show_format',
+        '-show_streams',
+        '-of',
+        'json',
+        path,
+      ],
+      { signal, timeout: 60000, maxBuffer: 1024 * 1024 },
+    );
+    metadata = validateProbe(JSON.parse(result.stdout), providerHeader);
+  } catch (e) {
+    signal.throwIfAborted();
+    if (e instanceof AppError) throw e;
+    if (providerHeader) {
+      const stderr = ((e as { stderr?: string }).stderr ?? '')
+        .trim()
+        .slice(-240);
+      if (stderr)
+        console.error(
+          JSON.stringify({ event: 'provider_media_invalid', detail: stderr }),
+        );
+    }
+    throw new AppError(
+      'INVALID_MEDIA',
+      'Media validation failed. The file must contain a playable video.',
+    );
+  }
+  if (fullDecode) await decodeMedia(path, metadata, signal, providerHeader);
+  return metadata;
 }

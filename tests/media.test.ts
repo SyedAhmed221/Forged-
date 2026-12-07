@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
 import {
   validateProbe,
+  parseFfmpegFrameCount,
   parseFfmpegProgressPercent,
   unsupportedTwoChannelAudioFilters,
 } from '../services/worker/src/media';
@@ -43,6 +44,16 @@ it('parses ffmpeg progress output into bounded percentages', () => {
   expect(parseFfmpegProgressPercent('out_time_us=0', 179)).toBe(0);
   expect(parseFfmpegProgressPercent('frame=120', 179)).toBeUndefined();
   expect(parseFfmpegProgressPercent('out_time_us=1000000', 0)).toBeUndefined();
+});
+
+it('parses the final decoded frame count from ffmpeg progress output', () => {
+  expect(
+    parseFfmpegFrameCount(
+      'frame=12\nprogress=continue\nframe= 1264\nprogress=end\n',
+    ),
+  ).toBe(1264);
+  expect(parseFfmpegFrameCount('frame=0\nprogress=end\n')).toBeUndefined();
+  expect(parseFfmpegFrameCount('')).toBeUndefined();
 });
 
 it('builds stereo channelmap filters for patched exotic 2-channel audio layouts', () => {

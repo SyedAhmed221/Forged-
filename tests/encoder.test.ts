@@ -123,6 +123,9 @@ it('mints a vapi2 token via encoderserver=vapi2 and sends enc_serve=vapi2 on PS 
   const encoderHosts: string[] = [];
   let completeEncServe: string | null = null;
   let selectedOrigin: string | undefined;
+  let timings:
+    | import('../services/worker/src/providers/tikquick').ProviderTimings
+    | undefined;
   const fake = (async (input: URL | RequestInfo) => {
     const u = new URL(String(input));
     if (u.pathname === '/loadz')
@@ -187,11 +190,22 @@ it('mints a vapi2 token via encoderserver=vapi2 and sends enc_serve=vapi2 on PS 
         onEncoderSelected: (origin) => {
           selectedOrigin = origin;
         },
+        onTimings: (value) => {
+          timings = value;
+        },
       },
     );
     expect(await r.text()).toBe('binary');
     expect(genencServers).toEqual(['vapi2']);
     expect(selectedOrigin).toBe('https://vapi2.tikqcapi.site');
+    expect(timings).toMatchObject({
+      encoder_server: 'https://vapi2.tikqcapi.site',
+      encoder_init_ms: expect.any(Number),
+      encoder_upload_ms: expect.any(Number),
+      encoder_render_ms: expect.any(Number),
+      ps_init_ms: expect.any(Number),
+      ps_complete_wait_ms: expect.any(Number),
+    });
     expect(completeEncServe).toBe('vapi2');
     expect(encoderHosts).toEqual([
       'vapi2.tikqcapi.site',

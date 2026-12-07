@@ -85,12 +85,22 @@ export type ProviderProgress = {
   encoder_event?: string;
   provider_job_id?: string;
 };
+export type ProviderTimings = {
+  encoder_server?: string;
+  encoder_init_ms?: number;
+  encoder_upload_ms?: number;
+  encoder_render_ms?: number;
+  ps_init_ms?: number;
+  ps_upload_ms?: number;
+  ps_complete_wait_ms?: number;
+};
 export type Source = { path: string; filename: string; size: number };
 export type Hooks = {
   signal: AbortSignal;
   progress: (value: ProviderProgress) => Promise<void>;
   beforeComplete: () => Promise<void>;
   onEncoderSelected?: (origin: string) => void;
+  onTimings?: (timings: ProviderTimings) => void;
 };
 type Session = { job_id: string; job_otu: string };
 export function encoderOutputId(
@@ -474,23 +484,35 @@ export class TikQuick {
     return response;
   }
   async standard(source: Source, h: Hooks, method: 'orion' | 'luna' = 'orion') {
-    const session = await this.init(
-      source.filename,
-      source.size,
-      Math.ceil(source.size / this.chunkBytes),
-      h,
-      method,
-    );
-    await this.chunks(
-      source,
-      this.ps,
-      () => '/api/upload/chunk',
-      (i) => ({ ...session, chunk_index: String(i) }),
-      this.chunkBytes,
-      0,
-      h,
-    );
-    return this.complete(session, h);
+    const timings: ProviderTimings = {};
+    try {
+      const initStartedAt = Date.now();
+      const session = await this.init(
+        source.filename,
+        source.size,
+        Math.ceil(source.size / this.chunkBytes),
+        h,
+        method,
+      );
+      timings.ps_init_ms = Date.now() - initStartedAt;
+      const uploadStartedAt = Date.now();
+      await this.chunks(
+        source,
+        this.ps,
+        () => '/api/upload/chunk',
+        (i) => ({ ...session, chunk_index: String(i) }),
+        this.chunkBytes,
+        0,
+        h,
+      );
+      timings.ps_upload_ms = Date.now() - uploadStartedAt;
+      const completeStartedAt = Date.now();
+      const response = await this.complete(session, h);
+      timings.ps_complete_wait_ms = Date.now() - completeStartedAt;
+      return response;
+    } finally {
+      h.onTimings?.(timings);
+    }
   }
   private async probeEncoderLoad(
     origin: string,
@@ -537,155 +559,183 @@ export class TikQuick {
         'ENCODER_LIMIT',
         'Encoder input must be at most 1500 MB.',
       );
-    await h.progress({ stage: 'connecting' });
-    const candidates = await this.rankEncoders(h.signal);
-    const makeSchema = z.object({
-      jobid: z.string().min(1),
-      jobtoken: z.string().min(1),
-    });
-    let encoderOrigin = candidates[0];
-    let job: z.infer<typeof makeSchema> | undefined;
-    let lastMakeError: unknown;
-    const attemptedOrigins = new Set<string>();
-    for (let i = 0; i < candidates.length; i++) {
-      const candidate = candidates[i];
-      const hasMoreCandidates = i < candidates.length - 1;
-      const requestedServer = encoderServerParam(candidate);
-      try {
-        const token = this.parseResponse(
-          z.object({ token: z.string().min(1), encoder_server: z.string() }),
-          await this.json(
-            this.passport,
-            '/passport/api/thirdparty/genenc',
-            {
-              key: this.config.key,
-              ...(requestedServer ? { encoderserver: requestedServer } : {}),
-            },
-            { method: 'GET' },
-            h,
-          ),
-        );
-        let mintedOrigin: string;
+    const timings: ProviderTimings = {};
+    try {
+      await h.progress({ stage: 'connecting' });
+      const encoderInitStartedAt = Date.now();
+      const candidates = await this.rankEncoders(h.signal);
+      const makeSchema = z.object({
+        jobid: z.string().min(1),
+        jobtoken: z.string().min(1),
+      });
+      let encoderOrigin = candidates[0];
+      let job: z.infer<typeof makeSchema> | undefined;
+      let lastMakeError: unknown;
+      const attemptedOrigins = new Set<string>();
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i];
+        const hasMoreCandidates = i < candidates.length - 1;
+        const requestedServer = encoderServerParam(candidate);
         try {
-          mintedOrigin = approvedBase(token.encoder_server, 'encoder');
-        } catch {
-          throw new ProviderError('ENCODER_ORIGIN');
-        }
-        if (attemptedOrigins.has(mintedOrigin)) continue;
-        attemptedOrigins.add(mintedOrigin);
-        job = this.parseResponse(
-          makeSchema,
-          await this.json(
-            mintedOrigin,
-            '/api/make',
-            { token: token.token },
-            { method: 'POST' },
-            h,
-          ),
-        );
-        encoderOrigin = mintedOrigin;
-        break;
-      } catch (e) {
-        h.signal.throwIfAborted();
-        lastMakeError = e;
-        const alternateFallback =
-          hasMoreCandidates &&
-          Boolean(requestedServer) &&
-          e instanceof ProviderError &&
-          (e.code === 'PROVIDER_HTTP_400' ||
-            e.code === 'PROVIDER_HTTP_401' ||
-            e.code === 'PROVIDER_HTTP_403' ||
-            e.code === 'PROVIDER_HTTP_404');
-        if (
-          !hasMoreCandidates ||
-          !(e instanceof ProviderError) ||
-          (!e.retryable && !alternateFallback)
-        )
-          throw e;
-      }
-    }
-    if (!job) throw lastMakeError ?? new ProviderError('PROVIDER_CONNECTION');
-    h.onEncoderSelected?.(encoderOrigin);
-    await h.progress({ stage: 'connecting', provider_job_id: job.jobid });
-    await this.chunks(
-      source,
-      encoderOrigin,
-      (i) => `/api/upload/${i}`,
-      () => job,
-      5 * 1024 * 1024,
-      1,
-      h,
-      Math.max(this.concurrency, 4),
-    );
-    const finish = this.parseResponse(
-      z.object({ sse: z.string() }),
-      await this.json(
-        encoderOrigin,
-        '/api/upload/finish',
-        job,
-        { method: 'POST' },
-        h,
-      ),
-    );
-    const progressUrl = new URL(finish.sse, encoderOrigin);
-    if (
-      progressUrl.origin !== encoderOrigin ||
-      progressUrl.username ||
-      progressUrl.password ||
-      progressUrl.search ||
-      progressUrl.hash ||
-      !progressUrl.pathname.startsWith('/api/progress/') ||
-      progressUrl.pathname !== `/api/progress/${encodeURIComponent(job.jobid)}`
-    )
-      throw new ProviderError('ENCODER_PROGRESS_URL');
-    let encId: string | undefined;
-    for (let attempt = 0; attempt < 4 && !encId; attempt++) {
-      if (attempt)
-        await delay(this.retryBase * 2 ** attempt, undefined, {
-          signal: h.signal,
-        });
-      try {
-        const response = await this.request(
-          encoderOrigin,
-          progressUrl.pathname,
-          {},
-          { method: 'GET' },
-          h.signal,
-          20 * 60 * 1000,
-        );
-        if (!response.body) throw new ProviderError('ENCODER_STREAM');
-        for await (const event of sseEvents(response.body)) {
-          if (event.event === 'failed')
-            throw new ProviderError('ENCODER_FAILED');
-          if (event.event === 'done') {
-            encId = encoderOutputId(
-              event.output_url_base64 || '',
-              encoderOrigin,
-            );
-            break;
+          const token = this.parseResponse(
+            z.object({ token: z.string().min(1), encoder_server: z.string() }),
+            await this.json(
+              this.passport,
+              '/passport/api/thirdparty/genenc',
+              {
+                key: this.config.key,
+                ...(requestedServer ? { encoderserver: requestedServer } : {}),
+              },
+              { method: 'GET' },
+              h,
+            ),
+          );
+          let mintedOrigin: string;
+          try {
+            mintedOrigin = approvedBase(token.encoder_server, 'encoder');
+          } catch {
+            throw new ProviderError('ENCODER_ORIGIN');
           }
+          if (attemptedOrigins.has(mintedOrigin)) continue;
+          attemptedOrigins.add(mintedOrigin);
+          job = this.parseResponse(
+            makeSchema,
+            await this.json(
+              mintedOrigin,
+              '/api/make',
+              { token: token.token },
+              { method: 'POST' },
+              h,
+            ),
+          );
+          encoderOrigin = mintedOrigin;
+          break;
+        } catch (e) {
+          h.signal.throwIfAborted();
+          lastMakeError = e;
+          const alternateFallback =
+            hasMoreCandidates &&
+            Boolean(requestedServer) &&
+            e instanceof ProviderError &&
+            (e.code === 'PROVIDER_HTTP_400' ||
+              e.code === 'PROVIDER_HTTP_401' ||
+              e.code === 'PROVIDER_HTTP_403' ||
+              e.code === 'PROVIDER_HTTP_404');
           if (
-            ['queued', 'setting_up_env', 'rendering', 'processing'].includes(
-              event.event,
-            )
+            !hasMoreCandidates ||
+            !(e instanceof ProviderError) ||
+            (!e.retryable && !alternateFallback)
           )
-            await h.progress({
-              stage: 'encoding',
-              encoder_event: event.event,
-              ...(event.event === 'rendering' &&
-              typeof event.percent === 'number' &&
-              Number.isFinite(event.percent)
-                ? { encoder_percent: Math.max(0, Math.min(100, event.percent)) }
-                : {}),
-            });
+            throw e;
         }
-      } catch (e) {
-        h.signal.throwIfAborted();
-        if (e instanceof ProviderError && !e.retryable) throw e;
       }
+      if (!job) throw lastMakeError ?? new ProviderError('PROVIDER_CONNECTION');
+      timings.encoder_server = encoderOrigin;
+      timings.encoder_init_ms = Date.now() - encoderInitStartedAt;
+      h.onEncoderSelected?.(encoderOrigin);
+      await h.progress({ stage: 'connecting', provider_job_id: job.jobid });
+      const encoderUploadStartedAt = Date.now();
+      await this.chunks(
+        source,
+        encoderOrigin,
+        (i) => `/api/upload/${i}`,
+        () => job,
+        5 * 1024 * 1024,
+        1,
+        h,
+        Math.max(this.concurrency, 4),
+      );
+      const finish = this.parseResponse(
+        z.object({ sse: z.string() }),
+        await this.json(
+          encoderOrigin,
+          '/api/upload/finish',
+          job,
+          { method: 'POST' },
+          h,
+        ),
+      );
+      timings.encoder_upload_ms = Date.now() - encoderUploadStartedAt;
+      const progressUrl = new URL(finish.sse, encoderOrigin);
+      if (
+        progressUrl.origin !== encoderOrigin ||
+        progressUrl.username ||
+        progressUrl.password ||
+        progressUrl.search ||
+        progressUrl.hash ||
+        !progressUrl.pathname.startsWith('/api/progress/') ||
+        progressUrl.pathname !==
+          `/api/progress/${encodeURIComponent(job.jobid)}`
+      )
+        throw new ProviderError('ENCODER_PROGRESS_URL');
+      const encoderRenderStartedAt = Date.now();
+      let encId: string | undefined;
+      for (let attempt = 0; attempt < 4 && !encId; attempt++) {
+        if (attempt)
+          await delay(this.retryBase * 2 ** attempt, undefined, {
+            signal: h.signal,
+          });
+        try {
+          const response = await this.request(
+            encoderOrigin,
+            progressUrl.pathname,
+            {},
+            { method: 'GET' },
+            h.signal,
+            20 * 60 * 1000,
+          );
+          if (!response.body) throw new ProviderError('ENCODER_STREAM');
+          for await (const event of sseEvents(response.body)) {
+            if (event.event === 'failed')
+              throw new ProviderError('ENCODER_FAILED');
+            if (event.event === 'done') {
+              encId = encoderOutputId(
+                event.output_url_base64 || '',
+                encoderOrigin,
+              );
+              break;
+            }
+            if (
+              ['queued', 'setting_up_env', 'rendering', 'processing'].includes(
+                event.event,
+              )
+            )
+              await h.progress({
+                stage: 'encoding',
+                encoder_event: event.event,
+                ...(event.event === 'rendering' &&
+                typeof event.percent === 'number' &&
+                Number.isFinite(event.percent)
+                  ? {
+                      encoder_percent: Math.max(
+                        0,
+                        Math.min(100, event.percent),
+                      ),
+                    }
+                  : {}),
+              });
+          }
+        } catch (e) {
+          h.signal.throwIfAborted();
+          if (e instanceof ProviderError && !e.retryable) throw e;
+        }
+      }
+      if (!encId) throw new ProviderError('ENCODER_PROGRESS_LOST');
+      timings.encoder_render_ms = Date.now() - encoderRenderStartedAt;
+      const psInitStartedAt = Date.now();
+      const session = await this.init(`${encId}.mp4`, 1, 1, h, method);
+      timings.ps_init_ms = Date.now() - psInitStartedAt;
+      const psCompleteStartedAt = Date.now();
+      const response = await this.complete(
+        session,
+        h,
+        encId,
+        encoderServerParam(encoderOrigin),
+      );
+      timings.ps_complete_wait_ms = Date.now() - psCompleteStartedAt;
+      return response;
+    } finally {
+      h.onTimings?.(timings);
     }
-    if (!encId) throw new ProviderError('ENCODER_PROGRESS_LOST');
-    const session = await this.init(`${encId}.mp4`, 1, 1, h, method);
-    return this.complete(session, h, encId, encoderServerParam(encoderOrigin));
   }
 }
