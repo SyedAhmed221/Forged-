@@ -1,15 +1,177 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { AppError, type MediaMetadata } from '@tikquick/shared';
 const exec = promisify(execFile);
+
+export function parseFfmpegProgressPercent(
+  line: string,
+  durationSeconds: number,
+): number | undefined {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0)
+    return undefined;
+  const trimmed = line.trim();
+  let seconds: number | undefined;
+  if (trimmed.startsWith('out_time_us=')) {
+    const us = Number(trimmed.slice('out_time_us='.length));
+    if (Number.isFinite(us) && us >= 0) seconds = us / 1_000_000;
+  } else if (trimmed.startsWith('out_time_ms=')) {
+    // ffmpeg reports out_time_ms in microseconds despite the key name.
+    const us = Number(trimmed.slice('out_time_ms='.length));
+    if (Number.isFinite(us) && us >= 0) seconds = us / 1_000_000;
+  }
+  if (seconds === undefined) return undefined;
+  return Math.max(
+    0,
+    Math.min(99, Math.round((seconds / durationSeconds) * 100)),
+  );
+}
+
+function runFfmpegCompress(
+  args: string[],
+  durationSeconds: number,
+  signal: AbortSignal,
+  onProgress?: (percent: number) => Promise<void> | void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let settled = false;
+    let stdoutBuf = '';
+    let stderrTail = '';
+    let lastPercent = -1;
+    let lastReportAt = 0;
+    let progressChain = Promise.resolve();
+
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const killChild = () => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        /* ignore */
+      }
+      setTimeout(() => {
+        if (child.exitCode === null && !child.killed) {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            /* ignore */
+          }
+        }
+      }, 5000).unref();
+    };
+
+    const onAbort = () => {
+      killChild();
+      finish(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const timer = setTimeout(
+      () => {
+        killChild();
+        finish(
+          new AppError(
+            'ENCODING_TIMEOUT',
+            'Re-encoding timed out. Please export a smaller or shorter video and try again.',
+          ),
+        );
+      },
+      45 * 60 * 1000,
+    );
+    timer.unref();
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (!onProgress) return;
+      stdoutBuf += chunk.toString('utf8');
+      let newlineIndex: number;
+      while ((newlineIndex = stdoutBuf.indexOf('\n')) !== -1) {
+        const line = stdoutBuf.slice(0, newlineIndex);
+        stdoutBuf = stdoutBuf.slice(newlineIndex + 1);
+        const percent = parseFfmpegProgressPercent(line, durationSeconds);
+        const now = Date.now();
+        if (
+          percent !== undefined &&
+          percent !== lastPercent &&
+          now - lastReportAt >= 1500
+        ) {
+          lastPercent = percent;
+          lastReportAt = now;
+          progressChain = progressChain
+            .then(() => onProgress(percent))
+            .catch(() => {});
+        }
+      }
+    });
+
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-4096);
+    });
+
+    child.on('error', (err) => {
+      if (signal.aborted) {
+        finish(signal.reason ?? err);
+        return;
+      }
+      finish(
+        new AppError(
+          'ENCODING_FAILED',
+          'The video could not be re-encoded. Please try a new upload.',
+        ),
+      );
+    });
+
+    child.on('close', (code) => {
+      void progressChain.finally(() => {
+        if (signal.aborted) {
+          finish(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        if (code === 0) {
+          finish();
+          return;
+        }
+        const detail = stderrTail.trim().slice(-240);
+        if (detail)
+          console.error(
+            JSON.stringify({
+              event: 'ffmpeg_compress_failed',
+              exit_code: code,
+              detail,
+            }),
+          );
+        finish(
+          new AppError(
+            'ENCODING_FAILED',
+            'The video could not be re-encoded. Please export a smaller MP4 or MOV file and try again.',
+          ),
+        );
+      });
+    });
+  });
+}
+
 export async function compressToLimit(
   source: string,
   output: string,
   duration: number,
   limit: number,
   signal: AbortSignal,
+  onProgress?: (percent: number) => Promise<void> | void,
 ) {
   let bitrate = Math.floor((limit * 0.92 * 8) / duration - 128000);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -18,12 +180,14 @@ export async function compressToLimit(
         'ENCODING_LIMIT',
         `This video is too long to compress within ${limit / 1_000_000} MB. Please export a shorter video.`,
       );
-    await exec(
-      process.env.FFMPEG_PATH || 'ffmpeg',
+    await runFfmpegCompress(
       [
         '-y',
         '-v',
         'error',
+        '-nostats',
+        '-progress',
+        'pipe:1',
         '-protocol_whitelist',
         'file,pipe',
         '-i',
@@ -35,7 +199,7 @@ export async function compressToLimit(
         '-c:v',
         'libx264',
         '-preset',
-        'fast',
+        'veryfast',
         '-b:v',
         String(bitrate),
         '-maxrate',
@@ -52,7 +216,9 @@ export async function compressToLimit(
         '+faststart',
         output,
       ],
-      { signal, timeout: 45 * 60 * 1000, maxBuffer: 1024 * 1024 },
+      duration,
+      signal,
+      onProgress,
     );
     const size = (await stat(output)).size;
     if (size <= limit) return size;

@@ -92,16 +92,27 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
   ]);
   const disconnected = () => controller.abort();
   db.on('error', disconnected);
+  let heartbeatInFlight = false;
+  let heartbeatFailures = 0;
   const heartbeat = setInterval(() => {
+    if (heartbeatInFlight || controller.signal.aborted) return;
+    heartbeatInFlight = true;
     void db
       .query(
         "update video_jobs set lease_expires_at=now()+interval '60 seconds' where id=$1 and worker_id=$2 and status='processing' and not cancel_requested returning id",
         [job.id, workerId],
       )
       .then((r) => {
+        heartbeatFailures = 0;
         if (!r.rowCount) controller.abort();
       })
-      .catch(() => controller.abort());
+      .catch(() => {
+        heartbeatFailures++;
+        if (heartbeatFailures >= 4) controller.abort();
+      })
+      .finally(() => {
+        heartbeatInFlight = false;
+      });
   }, 10000);
   const dir = await mkdtemp(join(tmpdir(), 'forged-'));
   const outputKey = `output/${job.user_id}/${job.id}.mp4`;
@@ -187,7 +198,10 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
     };
     const oversized = premium && Number(job.input_size_bytes) > limits.bytes;
     if (oversized) {
-      await updateJob(db, job.id, { provider_stage: 'encoding' });
+      await updateJob(db, job.id, {
+        provider_stage: 'encoding',
+        progress: { encoder_percent: 0 },
+      });
       const compressed = join(dir, 'compressed.mp4');
       const size = await compressToLimit(
         source.path,
@@ -195,6 +209,12 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
         input.duration,
         limits.bytes,
         signal,
+        async (encoder_percent) => {
+          await updateJob(db, job.id, {
+            provider_stage: 'encoding',
+            progress: { encoder_percent },
+          }).catch(() => {});
+        },
       );
       await inspectMedia(compressed, signal);
       source.path = compressed;
@@ -257,7 +277,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
           : 'PROCESSING_FAILED';
     await db
       .query(
-        "update video_jobs set status=case when cancel_requested then 'cancelled' else 'failed' end,error_code=$3,error_message=$4,lease_expires_at=null where id=$1 and worker_id=$2 and status='processing'",
+        "update video_jobs set status=case when cancel_requested then 'cancelled' else 'failed' end,error_code=case when cancel_requested then null else $3 end,error_message=case when cancel_requested then null else $4 end,lease_expires_at=null where id=$1 and worker_id=$2 and status='processing'",
         [
           job.id,
           workerId,
@@ -273,7 +293,13 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       )
       .catch(() => {});
     console.error(
-      JSON.stringify({ event: 'job_failed', job_id: job.id, code }),
+      JSON.stringify({
+        event: 'job_failed',
+        job_id: job.id,
+        code,
+        error_name: e instanceof Error ? e.name : typeof e,
+        error_detail: e instanceof Error ? e.message.slice(0, 240) : undefined,
+      }),
     );
   } finally {
     clearInterval(heartbeat);

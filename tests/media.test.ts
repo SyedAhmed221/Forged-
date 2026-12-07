@@ -1,5 +1,8 @@
 import { it, expect } from 'vitest';
-import { validateProbe } from '../services/worker/src/media';
+import {
+  validateProbe,
+  parseFfmpegProgressPercent,
+} from '../services/worker/src/media';
 it('rejects non-video, zero duration, and incorrect containers', () => {
   for (const value of [
     {},
@@ -31,4 +34,12 @@ it('records video and audio tracks from FFprobe', () => {
     duration: 12.5,
     streams: [{ codec_type: 'video', width: 1920 }, { codec_type: 'audio' }],
   });
+});
+
+it('parses ffmpeg progress output into bounded percentages', () => {
+  expect(parseFfmpegProgressPercent('out_time_us=89500000', 179)).toBe(50);
+  expect(parseFfmpegProgressPercent('out_time_ms=179000000', 179)).toBe(99);
+  expect(parseFfmpegProgressPercent('out_time_us=0', 179)).toBe(0);
+  expect(parseFfmpegProgressPercent('frame=120', 179)).toBeUndefined();
+  expect(parseFfmpegProgressPercent('out_time_us=1000000', 0)).toBeUndefined();
 });

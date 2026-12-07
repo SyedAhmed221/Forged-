@@ -24,13 +24,15 @@ export function approvedBase(value: string, kind: keyof typeof hosts) {
   return u.origin;
 }
 export function parseOTU(value: unknown, now = Date.now()) {
-  const token = z
+  const parsed = z
     .object({
       token: z.string().min(1),
       user_id: z.string().min(1),
       expires_at: z.string().min(1),
     })
-    .parse(value);
+    .safeParse(value);
+  if (!parsed.success) throw new ProviderError('PROVIDER_RESPONSE');
+  const token = parsed.data;
   // The contract shows a timestamp without a timezone. Never interpret it in the host timezone.
   // Default UTC is configurable pending provider confirmation; mint immediately regardless.
   const raw = token.expires_at.replace(' ', 'T');
@@ -227,6 +229,28 @@ export class TikQuick {
       throw new ProviderError('PROVIDER_CONNECTION', true);
     }
   }
+  private async withRetries<T>(
+    signal: AbortSignal,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fn();
+      } catch (e) {
+        if (
+          !(e instanceof ProviderError) ||
+          !e.retryable ||
+          attempt >= this.attempts
+        )
+          throw e;
+        await delay(
+          this.retryBase * 2 ** (attempt - 1) * (0.75 + Math.random() * 0.5),
+          undefined,
+          { signal },
+        );
+      }
+    }
+  }
   private async json(
     base: string,
     path: string,
@@ -234,14 +258,21 @@ export class TikQuick {
     init: RequestInit,
     h: Hooks,
   ) {
-    const r = await this.request(base, path, query, init, h.signal);
-    const text = await r.text();
-    if (text.length > 65536) throw new ProviderError('PROVIDER_RESPONSE');
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      throw new ProviderError('PROVIDER_RESPONSE');
-    }
+    return this.withRetries(h.signal, async () => {
+      const r = await this.request(base, path, query, init, h.signal);
+      const text = await r.text();
+      if (text.length > 65536) throw new ProviderError('PROVIDER_RESPONSE');
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        throw new ProviderError('PROVIDER_RESPONSE');
+      }
+    });
+  }
+  private parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw new ProviderError('PROVIDER_RESPONSE');
+    return parsed.data;
   }
   private async init(
     filename: string,
@@ -260,7 +291,8 @@ export class TikQuick {
         h,
       ),
     );
-    const session = sessionSchema.parse(
+    const session = this.parseResponse(
+      sessionSchema,
       await this.json(
         this.ps,
         '/api/upload/init',
@@ -422,30 +454,28 @@ export class TikQuick {
         'Encoder input must be at most 1500 MB.',
       );
     await h.progress({ stage: 'connecting' });
-    const token = z
-      .object({ token: z.string().min(1), encoder_server: z.string() })
-      .parse(
-        await this.json(
-          this.passport,
-          '/passport/api/thirdparty/genenc',
-          { key: this.config.key },
-          { method: 'GET' },
-          h,
-        ),
-      );
+    const token = this.parseResponse(
+      z.object({ token: z.string().min(1), encoder_server: z.string() }),
+      await this.json(
+        this.passport,
+        '/passport/api/thirdparty/genenc',
+        { key: this.config.key },
+        { method: 'GET' },
+        h,
+      ),
+    );
     if (approvedBase(token.encoder_server, 'encoder') !== this.encoder)
       throw new ProviderError('ENCODER_ORIGIN');
-    const job = z
-      .object({ jobid: z.string().min(1), jobtoken: z.string().min(1) })
-      .parse(
-        await this.json(
-          this.encoder,
-          '/api/make',
-          { token: token.token },
-          { method: 'POST' },
-          h,
-        ),
-      );
+    const job = this.parseResponse(
+      z.object({ jobid: z.string().min(1), jobtoken: z.string().min(1) }),
+      await this.json(
+        this.encoder,
+        '/api/make',
+        { token: token.token },
+        { method: 'POST' },
+        h,
+      ),
+    );
     await h.progress({ stage: 'connecting', provider_job_id: job.jobid });
     await this.chunks(
       source,
@@ -456,17 +486,16 @@ export class TikQuick {
       1,
       h,
     );
-    const finish = z
-      .object({ sse: z.string() })
-      .parse(
-        await this.json(
-          this.encoder,
-          '/api/upload/finish',
-          job,
-          { method: 'POST' },
-          h,
-        ),
-      );
+    const finish = this.parseResponse(
+      z.object({ sse: z.string() }),
+      await this.json(
+        this.encoder,
+        '/api/upload/finish',
+        job,
+        { method: 'POST' },
+        h,
+      ),
+    );
     const progressUrl = new URL(finish.sse, this.encoder);
     if (
       progressUrl.origin !== this.encoder ||
