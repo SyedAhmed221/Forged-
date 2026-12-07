@@ -209,7 +209,7 @@ export class TikQuick {
       this.chunkBytes > 20971520 ||
       !Number.isInteger(this.concurrency) ||
       this.concurrency < 1 ||
-      this.concurrency > 2 ||
+      this.concurrency > 4 ||
       !Number.isInteger(this.attempts) ||
       this.attempts < 1 ||
       this.attempts > 5 ||
@@ -347,17 +347,19 @@ export class TikQuick {
     chunkSize: number,
     first: number,
     h: Hooks,
+    concurrency = this.concurrency,
   ) {
     const file = await open(source.path, 'r');
     const ranges = byteRanges(source.size, chunkSize, first);
     let cursor = 0,
-      committed = 0;
+      committed = 0,
+      lastProgressAt = 0;
     const abort = new AbortController();
     const signal = AbortSignal.any([h.signal, abort.signal]);
     let progress = Promise.resolve();
     try {
       const results = await Promise.allSettled(
-        Array.from({ length: this.concurrency }, async () => {
+        Array.from({ length: concurrency }, async () => {
           try {
             while (cursor < ranges.length) {
               signal.throwIfAborted();
@@ -408,14 +410,17 @@ export class TikQuick {
               }
               committed += bytes.length;
               const count = committed;
-              progress = progress.then(() =>
-                h.progress({
-                  stage: 'sending',
-                  uploaded_bytes: count,
-                  total_bytes: source.size,
-                }),
-              );
-              await progress;
+              const now = Date.now();
+              if (count >= source.size || now - lastProgressAt >= 1500) {
+                lastProgressAt = now;
+                progress = progress.then(() =>
+                  h.progress({
+                    stage: 'sending',
+                    uploaded_bytes: count,
+                    total_bytes: source.size,
+                  }),
+                );
+              }
             }
           } catch (e) {
             abort.abort();
@@ -425,7 +430,9 @@ export class TikQuick {
       );
       const failure = results.find((r) => r.status === 'rejected');
       if (failure?.status === 'rejected') throw failure.reason;
+      await progress;
     } finally {
+      await progress.catch(() => {});
       await file.close();
     }
   }
@@ -582,6 +589,7 @@ export class TikQuick {
       5 * 1024 * 1024,
       1,
       h,
+      Math.max(this.concurrency, 4),
     );
     const finish = this.parseResponse(
       z.object({ sse: z.string() }),

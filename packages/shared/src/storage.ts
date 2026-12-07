@@ -126,7 +126,11 @@ export async function toFile(key: string, path: string, signal: AbortSignal) {
   );
   if (!r.Body)
     throw new AppError('OBJECT_MISSING', 'Stored file is missing', 502);
-  await pipeline(r.Body as Readable, createWriteStream(path), { signal });
+  await pipeline(
+    r.Body as Readable,
+    createWriteStream(path, { highWaterMark: 1024 * 1024 }),
+    { signal },
+  );
 }
 export async function storeOutput(
   response: Response,
@@ -156,6 +160,7 @@ export async function storeOutput(
   };
   arm();
   const meter = new Transform({
+    highWaterMark: 1024 * 1024,
     async transform(chunk: Buffer, _encoding, callback) {
       arm();
       bytes += chunk.length;
@@ -184,7 +189,7 @@ export async function storeOutput(
       ContentType: 'video/mp4',
     },
     partSize: 8 * 1024 * 1024,
-    queueSize: 2,
+    queueSize: 4,
     leavePartsOnError: false,
   });
   const onAbort = () => {

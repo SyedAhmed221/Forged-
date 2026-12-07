@@ -1,4 +1,6 @@
-import { mkdtemp, open, rm } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -123,8 +125,11 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
   const outputKey = `output/${job.user_id}/${job.id}.mp4`;
   let completionStarted = false;
   let outputValidationStarted = false;
+  const jobStartedAt = Date.now();
   try {
+    const downloadStartedAt = Date.now();
     await toFile(job.source_object_key, join(dir, 'source'), signal);
+    const downloadMs = Date.now() - downloadStartedAt;
     const input = await inspectMedia(join(dir, 'source'), signal);
     const billing = (
       await db.query(
@@ -202,7 +207,9 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       size: Number(job.input_size_bytes),
     };
     const oversized = premium && Number(job.input_size_bytes) > limits.bytes;
+    let localEncodeMs = 0;
     if (oversized) {
+      const localEncodeStartedAt = Date.now();
       await updateJob(db, job.id, {
         provider_stage: 'encoding',
         progress: { encoder_percent: 0 },
@@ -225,28 +232,56 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       source.path = compressed;
       source.size = size;
       source.filename = 'compressed.mp4';
+      localEncodeMs = Date.now() - localEncodeStartedAt;
     }
+    const providerStartedAt = Date.now();
     const response =
       job.use_encoder && !oversized
         ? await provider.encoded(source, hooks, job.patch_method || 'orion')
         : await provider.standard(source, hooks, job.patch_method || 'orion');
+    const providerMs = Date.now() - providerStartedAt;
+    const receiveStartedAt = Date.now();
     const outputPath = join(dir, 'output.mp4');
-    const outputFile = await open(outputPath, 'wx', 0o600);
-    const bytes = await storeOutput(
-      response,
-      outputKey,
-      signal,
-      async (received_bytes) => {
-        await updateJob(db, job.id, {
-          provider_stage: 'receiving',
-          progress: { received_bytes },
-        });
-      },
-      (chunk) => outputFile.writeFile(chunk),
-    ).finally(() => outputFile.close());
+    const outputStream = createWriteStream(outputPath, {
+      flags: 'wx',
+      mode: 0o600,
+      highWaterMark: 1024 * 1024,
+    });
+    let outputStreamError: unknown;
+    outputStream.on('error', (err) => {
+      outputStreamError = err;
+    });
+    let bytes: number;
+    try {
+      bytes = await storeOutput(
+        response,
+        outputKey,
+        signal,
+        async (received_bytes) => {
+          await updateJob(db, job.id, {
+            provider_stage: 'receiving',
+            progress: { received_bytes },
+          });
+        },
+        async (chunk) => {
+          if (outputStreamError) throw outputStreamError;
+          if (!outputStream.write(chunk))
+            await once(outputStream, 'drain', { signal });
+        },
+      );
+      if (outputStreamError) throw outputStreamError;
+      outputStream.end();
+      await once(outputStream, 'finish', { signal });
+    } catch (err) {
+      outputStream.destroy();
+      throw err;
+    }
+    const receiveMs = Date.now() - receiveStartedAt;
     await updateJob(db, job.id, { provider_stage: 'verifying' });
     outputValidationStarted = true;
+    const verifyStartedAt = Date.now();
     const output = await inspectProviderMedia(outputPath, signal);
+    const verifyMs = Date.now() - verifyStartedAt;
     await db.query('begin');
     try {
       const result = await db.query(
@@ -263,6 +298,22 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
         [job.id, { output_bytes: bytes, validated: true }],
       );
       await db.query('commit');
+      console.log(
+        JSON.stringify({
+          event: 'job_completed',
+          job_id: job.id,
+          use_encoder: job.use_encoder,
+          oversized,
+          input_bytes: Number(job.input_size_bytes),
+          output_bytes: bytes,
+          download_ms: downloadMs,
+          local_encode_ms: localEncodeMs,
+          provider_ms: providerMs,
+          receive_ms: receiveMs,
+          verify_ms: verifyMs,
+          total_ms: Date.now() - jobStartedAt,
+        }),
+      );
     } catch (e) {
       await db.query('rollback');
       throw e;
