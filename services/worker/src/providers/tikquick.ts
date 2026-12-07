@@ -16,6 +16,11 @@ const defaultEncoders = [
   'https://vapi.tikqcapi.site',
   'https://vapi2.tikqcapi.site',
 ];
+function encoderServerParam(origin: string): 'vapi2' | undefined {
+  return new URL(origin).hostname === 'vapi2.tikqcapi.site'
+    ? 'vapi2'
+    : undefined;
+}
 const loadSchema = z.object({
   load: z.coerce.number().finite().nonnegative(),
 });
@@ -85,6 +90,7 @@ export type Hooks = {
   signal: AbortSignal;
   progress: (value: ProviderProgress) => Promise<void>;
   beforeComplete: () => Promise<void>;
+  onEncoderSelected?: (origin: string) => void;
 };
 type Session = { job_id: string; job_otu: string };
 export function encoderOutputId(
@@ -436,14 +442,23 @@ export class TikQuick {
       await file.close();
     }
   }
-  private async complete(session: Session, h: Hooks, encId?: string) {
+  private async complete(
+    session: Session,
+    h: Hooks,
+    encId?: string,
+    encServe?: string,
+  ) {
     await h.progress({ stage: 'patching' });
     await h.beforeComplete();
     // Exactly once per local attempt. Neither transient errors nor partial bodies are retried.
     const response = await this.request(
       this.ps,
       '/api/upload/complete',
-      { ...session, ...(encId ? { enc_id: encId } : {}) },
+      {
+        ...session,
+        ...(encId ? { enc_id: encId } : {}),
+        ...(encId && encServe ? { enc_serve: encServe } : {}),
+      },
       { method: encId ? 'GET' : 'POST' },
       h.signal,
       30 * 60 * 1000,
@@ -499,14 +514,10 @@ export class TikQuick {
       return undefined;
     }
   }
-  private async rankEncoders(
-    preferred: string,
-    signal: AbortSignal,
-  ): Promise<string[]> {
-    const candidates = Array.from(new Set([preferred, ...this.encoders]));
-    if (candidates.length <= 1) return candidates;
+  private async rankEncoders(signal: AbortSignal): Promise<string[]> {
+    if (this.encoders.length <= 1) return [...this.encoders];
     const measured = await Promise.all(
-      candidates.map(async (origin, index) => ({
+      this.encoders.map(async (origin, index) => ({
         origin,
         index,
         load: await this.probeEncoderLoad(origin, signal),
@@ -527,23 +538,7 @@ export class TikQuick {
         'Encoder input must be at most 1500 MB.',
       );
     await h.progress({ stage: 'connecting' });
-    const token = this.parseResponse(
-      z.object({ token: z.string().min(1), encoder_server: z.string() }),
-      await this.json(
-        this.passport,
-        '/passport/api/thirdparty/genenc',
-        { key: this.config.key },
-        { method: 'GET' },
-        h,
-      ),
-    );
-    let preferredEncoder: string;
-    try {
-      preferredEncoder = approvedBase(token.encoder_server, 'encoder');
-    } catch {
-      throw new ProviderError('ENCODER_ORIGIN');
-    }
-    const candidates = await this.rankEncoders(preferredEncoder, h.signal);
+    const candidates = await this.rankEncoders(h.signal);
     const makeSchema = z.object({
       jobid: z.string().min(1),
       jobtoken: z.string().min(1),
@@ -551,35 +546,66 @@ export class TikQuick {
     let encoderOrigin = candidates[0];
     let job: z.infer<typeof makeSchema> | undefined;
     let lastMakeError: unknown;
-    for (const candidate of candidates) {
+    const attemptedOrigins = new Set<string>();
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const hasMoreCandidates = i < candidates.length - 1;
+      const requestedServer = encoderServerParam(candidate);
       try {
+        const token = this.parseResponse(
+          z.object({ token: z.string().min(1), encoder_server: z.string() }),
+          await this.json(
+            this.passport,
+            '/passport/api/thirdparty/genenc',
+            {
+              key: this.config.key,
+              ...(requestedServer ? { encoderserver: requestedServer } : {}),
+            },
+            { method: 'GET' },
+            h,
+          ),
+        );
+        let mintedOrigin: string;
+        try {
+          mintedOrigin = approvedBase(token.encoder_server, 'encoder');
+        } catch {
+          throw new ProviderError('ENCODER_ORIGIN');
+        }
+        if (attemptedOrigins.has(mintedOrigin)) continue;
+        attemptedOrigins.add(mintedOrigin);
         job = this.parseResponse(
           makeSchema,
           await this.json(
-            candidate,
+            mintedOrigin,
             '/api/make',
             { token: token.token },
             { method: 'POST' },
             h,
           ),
         );
-        encoderOrigin = candidate;
+        encoderOrigin = mintedOrigin;
         break;
       } catch (e) {
         h.signal.throwIfAborted();
         lastMakeError = e;
-        const alternateAuthRejected =
-          candidate !== preferredEncoder &&
+        const alternateFallback =
+          hasMoreCandidates &&
+          Boolean(requestedServer) &&
           e instanceof ProviderError &&
-          (e.code === 'PROVIDER_HTTP_401' || e.code === 'PROVIDER_HTTP_403');
+          (e.code === 'PROVIDER_HTTP_400' ||
+            e.code === 'PROVIDER_HTTP_401' ||
+            e.code === 'PROVIDER_HTTP_403' ||
+            e.code === 'PROVIDER_HTTP_404');
         if (
+          !hasMoreCandidates ||
           !(e instanceof ProviderError) ||
-          (!e.retryable && !alternateAuthRejected)
+          (!e.retryable && !alternateFallback)
         )
           throw e;
       }
     }
     if (!job) throw lastMakeError ?? new ProviderError('PROVIDER_CONNECTION');
+    h.onEncoderSelected?.(encoderOrigin);
     await h.progress({ stage: 'connecting', provider_job_id: job.jobid });
     await this.chunks(
       source,
@@ -660,6 +686,6 @@ export class TikQuick {
     }
     if (!encId) throw new ProviderError('ENCODER_PROGRESS_LOST');
     const session = await this.init(`${encId}.mp4`, 1, 1, h, method);
-    return this.complete(session, h, encId);
+    return this.complete(session, h, encId, encoderServerParam(encoderOrigin));
   }
 }

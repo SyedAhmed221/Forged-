@@ -125,6 +125,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
   const outputKey = `output/${job.user_id}/${job.id}.mp4`;
   let completionStarted = false;
   let outputValidationStarted = false;
+  let encoderServer: string | undefined;
   const jobStartedAt = Date.now();
   try {
     const downloadStartedAt = Date.now();
@@ -199,6 +200,9 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       beforeComplete: async () => {
         await updateJob(db, job.id, { completion_started: true });
         completionStarted = true;
+      },
+      onEncoderSelected: (origin: string) => {
+        encoderServer = origin;
       },
     };
     const source = {
@@ -303,6 +307,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
           event: 'job_completed',
           job_id: job.id,
           use_encoder: job.use_encoder,
+          ...(encoderServer ? { encoder_server: encoderServer } : {}),
           oversized,
           input_bytes: Number(job.input_size_bytes),
           output_bytes: bytes,
@@ -353,6 +358,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
         event: 'job_failed',
         job_id: job.id,
         code,
+        ...(encoderServer ? { encoder_server: encoderServer } : {}),
         error_name: e instanceof Error ? e.name : typeof e,
         error_detail: e instanceof Error ? e.message.slice(0, 240) : undefined,
       }),
