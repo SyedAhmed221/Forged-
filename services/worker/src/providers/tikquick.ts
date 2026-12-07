@@ -561,7 +561,15 @@ export class TikQuick {
       } catch (e) {
         h.signal.throwIfAborted();
         lastMakeError = e;
-        if (!(e instanceof ProviderError) || !e.retryable) throw e;
+        const alternateAuthRejected =
+          candidate !== preferredEncoder &&
+          e instanceof ProviderError &&
+          (e.code === 'PROVIDER_HTTP_401' || e.code === 'PROVIDER_HTTP_403');
+        if (
+          !(e instanceof ProviderError) ||
+          (!e.retryable && !alternateAuthRejected)
+        )
+          throw e;
       }
     }
     if (!job) throw lastMakeError ?? new ProviderError('PROVIDER_CONNECTION');

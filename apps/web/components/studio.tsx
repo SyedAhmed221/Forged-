@@ -1000,9 +1000,9 @@ export function Studio({
                             <Upload size={17} />
                           )}
                           {finalizingUpload
-                            ? 'Verifying upload?'
+                            ? 'Verifying upload…'
                             : busy
-                              ? 'Uploading?'
+                              ? 'Uploading…'
                               : 'Patch normally'}
                         </Button>
                       ) : (
@@ -1010,8 +1010,11 @@ export function Studio({
                           onClick={patchInstantly}
                           disabled={!file || exceedsUploadLimit || instantBusy}
                         >
+                          {instantBusy && (
+                            <LoaderCircle size={17} className="spin" />
+                          )}
                           {instantBusy
-                            ? 'Checking and patching?'
+                            ? 'Patching video…'
                             : 'Patch with Forge Engine'}
                         </Button>
                       )}

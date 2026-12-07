@@ -2,6 +2,7 @@ import { it, expect } from 'vitest';
 import {
   validateProbe,
   parseFfmpegProgressPercent,
+  unsupportedTwoChannelAudioFilters,
 } from '../services/worker/src/media';
 it('rejects non-video, zero duration, and incorrect containers', () => {
   for (const value of [
@@ -42,4 +43,26 @@ it('parses ffmpeg progress output into bounded percentages', () => {
   expect(parseFfmpegProgressPercent('out_time_us=0', 179)).toBe(0);
   expect(parseFfmpegProgressPercent('frame=120', 179)).toBeUndefined();
   expect(parseFfmpegProgressPercent('out_time_us=1000000', 0)).toBeUndefined();
+});
+
+it('builds stereo channelmap filters for patched exotic 2-channel audio layouts', () => {
+  const streams = [
+    { codec_type: 'video', codec_name: 'h264', width: 1080, height: 1920 },
+    { codec_type: 'audio', codec_name: 'aac', channels: 1 },
+  ];
+  expect(
+    unsupportedTwoChannelAudioFilters(
+      "Input channel layout '2 channels (LFE+LFE2)' is not supported",
+      streams,
+    ),
+  ).toEqual(['-filter:a:0', 'channelmap=map=0|1:channel_layout=stereo']);
+  expect(
+    unsupportedTwoChannelAudioFilters(
+      "Input channel layout '2 channels (SL+SR)' is not supported",
+      streams,
+    ),
+  ).toEqual(['-filter:a:0', 'channelmap=map=0|1:channel_layout=stereo']);
+  expect(
+    unsupportedTwoChannelAudioFilters('Invalid data found', streams),
+  ).toEqual([]);
 });

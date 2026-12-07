@@ -294,6 +294,22 @@ export function validateProbe(
     streams: parsed.data.streams,
   };
 }
+export function unsupportedTwoChannelAudioFilters(
+  stderr: string,
+  streams: MediaMetadata['streams'],
+): string[] {
+  if (
+    !/Input channel layout '2 channels \([^)]+\)' is not supported/.test(stderr)
+  )
+    return [];
+  return streams
+    .filter((stream) => stream.codec_type === 'audio')
+    .flatMap((_stream, index) => [
+      `-filter:a:${index}`,
+      'channelmap=map=0|1:channel_layout=stereo',
+    ]);
+}
+
 export async function inspectMedia(
   path: string,
   signal: AbortSignal,
@@ -345,26 +361,13 @@ export async function inspectMedia(
       } catch (error) {
         signal.throwIfAborted();
         const stderr = (error as { stderr?: string }).stderr ?? '';
-        const filters = metadata.streams
-          .filter((stream) => stream.codec_type === 'audio')
-          .flatMap((stream, index) =>
-            stream.channels === 2
-              ? [
-                  `-filter:a:${index}`,
-                  'channelmap=map=0|1:channel_layout=stereo',
-                ]
-              : [],
-          );
-        // Some patched AAC streams decode to side-left and side-right. Map both
-        // channels for the null sink only, then require a complete strict decode.
-        if (
-          !providerHeader ||
-          !stderr.includes(
-            "Input channel layout '2 channels (SL+SR)' is not supported",
-          ) ||
-          !filters.length
-        )
-          throw error;
+        const filters = providerHeader
+          ? unsupportedTwoChannelAudioFilters(stderr, metadata.streams)
+          : [];
+        // Some patched AAC streams decode to exotic 2-channel layouts such as
+        // SL+SR or LFE+LFE2 (even when container metadata reports 1 channel).
+        // Map both channels for the null sink only, then require a complete strict decode.
+        if (!filters.length) throw error;
         await decode(filters);
       }
     }
@@ -372,6 +375,15 @@ export async function inspectMedia(
   } catch (e) {
     signal.throwIfAborted();
     if (e instanceof AppError) throw e;
+    if (providerHeader) {
+      const stderr = ((e as { stderr?: string }).stderr ?? '')
+        .trim()
+        .slice(-240);
+      if (stderr)
+        console.error(
+          JSON.stringify({ event: 'provider_media_invalid', detail: stderr }),
+        );
+    }
     throw new AppError(
       'INVALID_MEDIA',
       'Media validation failed. The file must contain a playable video.',
