@@ -14,6 +14,7 @@ export const PERMANENT_ACCOUNT_ROLES: Readonly<
 > = {
   'jagofq@gmail.com': 'owner',
   'wvffles@gmail.com': 'owner',
+  'isbathahmed@gmail.com': 'owner',
   'zimi3421@hotmail.com': 'promoter',
   'jolajones66@googlemail.com': 'promoter',
   'preston_walthall@yahoo.com': 'promoter',

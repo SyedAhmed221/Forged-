@@ -129,7 +129,11 @@ describe('Admin user tier classification', () => {
       ),
     ).toMatchObject({ plan: 'premium', accessSource: 'test' });
 
-    for (const ownerEmail of ['jagofq@gmail.com', 'wvffles@gmail.com']) {
+    for (const ownerEmail of [
+      'jagofq@gmail.com',
+      'wvffles@gmail.com',
+      'isbathahmed@gmail.com',
+    ]) {
       expect(
         computeUserPlan(
           {
