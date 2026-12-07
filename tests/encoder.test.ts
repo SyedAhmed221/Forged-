@@ -49,6 +49,10 @@ it('uses 1-based encoder chunks, reconnects SSE, then initializes placeholders a
   const fake = (async (input: URL | RequestInfo, init?: RequestInit) => {
     const u = new URL(String(input));
     calls.push(`${init?.method} ${u.pathname}`);
+    if (u.pathname === '/loadz')
+      return Response.json({
+        load: u.hostname === 'vapi.tikqcapi.site' ? '10.0' : '50.0',
+      });
     if (u.pathname.endsWith('genenc'))
       return Response.json({
         token: 'enc',
@@ -102,6 +106,138 @@ it('uses 1-based encoder chunks, reconnects SSE, then initializes placeholders a
     expect(connections).toBe(2);
     expect(calls).not.toContain('POST /api/upload/0');
     expect(calls).not.toContain('POST /api/upload/chunk');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('switches to the lower-load encoder server (vapi2) via /loadz', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'forged-encoder-loadz-'));
+  const path = join(dir, 'in.mp4');
+  await writeFile(path, 'video');
+  const encodedVapi2 = Buffer.from(
+    `https://vapi2.tikqcapi.site/out/${uuid}.mp4`,
+  ).toString('base64');
+  const encoderHosts: string[] = [];
+  const fake = (async (input: URL | RequestInfo) => {
+    const u = new URL(String(input));
+    if (u.pathname === '/loadz')
+      return Response.json({
+        load: u.hostname === 'vapi2.tikqcapi.site' ? '12.0' : '91.0',
+      });
+    if (u.pathname.endsWith('genenc'))
+      return Response.json({
+        token: 'enc',
+        encoder_server: 'https://vapi.tikqcapi.site',
+      });
+    if (u.pathname === '/api/make') {
+      encoderHosts.push(u.hostname);
+      return Response.json({ jobid: 'job2', jobtoken: 'secret2' });
+    }
+    if (u.pathname === '/api/upload/1') {
+      encoderHosts.push(u.hostname);
+      return Response.json({ status: 'ok' });
+    }
+    if (u.pathname.endsWith('/finish')) {
+      encoderHosts.push(u.hostname);
+      return Response.json({ sse: '/api/progress/job2' });
+    }
+    if (u.pathname.startsWith('/api/progress/')) {
+      encoderHosts.push(u.hostname);
+      return new Response(
+        `data: {"event":"done","output_url_base64":"${encodedVapi2}"}\n\n`,
+      );
+    }
+    if (u.pathname.endsWith('genotu'))
+      return Response.json({
+        token: 'ps',
+        user_id: 'u',
+        expires_at: '2099-01-01 00:00:00',
+      });
+    if (u.pathname.endsWith('/init'))
+      return Response.json({ job_id: 'ps', job_otu: 'secret' });
+    return new Response('binary');
+  }) as typeof fetch;
+  try {
+    const r = await new TikQuick({
+      key: 'test',
+      fetch: fake,
+      retryBaseMs: 0,
+    }).encoded(
+      { path, filename: 'in.mp4', size: 5 },
+      {
+        signal: new AbortController().signal,
+        progress: async () => {},
+        beforeComplete: async () => {},
+      },
+    );
+    expect(await r.text()).toBe('binary');
+    expect(encoderHosts).toEqual([
+      'vapi2.tikqcapi.site',
+      'vapi2.tikqcapi.site',
+      'vapi2.tikqcapi.site',
+      'vapi2.tikqcapi.site',
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('falls back to the other encoder server if /api/make fails on the lowest-load host', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'forged-encoder-fallback-'));
+  const path = join(dir, 'in.mp4');
+  await writeFile(path, 'video');
+  const makeHosts: string[] = [];
+  const fake = (async (input: URL | RequestInfo) => {
+    const u = new URL(String(input));
+    if (u.pathname === '/loadz')
+      return Response.json({
+        load: u.hostname === 'vapi2.tikqcapi.site' ? '5.0' : '40.0',
+      });
+    if (u.pathname.endsWith('genenc'))
+      return Response.json({
+        token: 'enc',
+        encoder_server: 'https://vapi.tikqcapi.site',
+      });
+    if (u.pathname === '/api/make') {
+      makeHosts.push(u.hostname);
+      if (u.hostname === 'vapi2.tikqcapi.site')
+        return new Response('', { status: 503 });
+      return Response.json({ jobid: 'job1', jobtoken: 'secret1' });
+    }
+    if (u.pathname === '/api/upload/1') return Response.json({ status: 'ok' });
+    if (u.pathname.endsWith('/finish'))
+      return Response.json({ sse: '/api/progress/job1' });
+    if (u.pathname.startsWith('/api/progress/'))
+      return new Response(
+        `data: {"event":"done","output_url_base64":"${encoded}"}\n\n`,
+      );
+    if (u.pathname.endsWith('genotu'))
+      return Response.json({
+        token: 'ps',
+        user_id: 'u',
+        expires_at: '2099-01-01 00:00:00',
+      });
+    if (u.pathname.endsWith('/init'))
+      return Response.json({ job_id: 'ps', job_otu: 'secret' });
+    return new Response('binary');
+  }) as typeof fetch;
+  try {
+    const r = await new TikQuick({
+      key: 'test',
+      fetch: fake,
+      attempts: 1,
+      retryBaseMs: 0,
+    }).encoded(
+      { path, filename: 'in.mp4', size: 5 },
+      {
+        signal: new AbortController().signal,
+        progress: async () => {},
+        beforeComplete: async () => {},
+      },
+    );
+    expect(await r.text()).toBe('binary');
+    expect(makeHosts).toEqual(['vapi2.tikqcapi.site', 'vapi.tikqcapi.site']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

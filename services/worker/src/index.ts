@@ -29,6 +29,11 @@ const provider = new TikQuick({
   passport: process.env.TIKQUICK_PASSPORT_URL,
   ps: process.env.TIKQUICK_PS_URL,
   encoder: process.env.TIKQUICK_ENCODER_URL,
+  encoders: process.env.TIKQUICK_ENCODER_URLS
+    ? process.env.TIKQUICK_ENCODER_URLS.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined,
   chunkBytes: Number(process.env.TIKQUICK_CHUNK_BYTES || 20971520),
   concurrency: Number(process.env.TIKQUICK_CHUNK_CONCURRENCY || 2),
   attempts: Number(process.env.TIKQUICK_CHUNK_MAX_ATTEMPTS || 5),

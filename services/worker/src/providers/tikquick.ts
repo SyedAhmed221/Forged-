@@ -6,8 +6,19 @@ import { AppError, byteRanges, ENCODER_MAX_BYTES } from '@tikquick/shared';
 const hosts = {
   passport: ['tikquick.online', 'api.tikqcapi.site'],
   ps: ['byte.tikqcapi.site', 'ps.tikquick.online', 'tqps.mikeden.site'],
-  encoder: ['encoder.tikquick.online', 'vapi.tikqcapi.site'],
+  encoder: [
+    'encoder.tikquick.online',
+    'vapi.tikqcapi.site',
+    'vapi2.tikqcapi.site',
+  ],
 };
+const defaultEncoders = [
+  'https://vapi.tikqcapi.site',
+  'https://vapi2.tikqcapi.site',
+];
+const loadSchema = z.object({
+  load: z.coerce.number().finite().nonnegative(),
+});
 export function approvedBase(value: string, kind: keyof typeof hosts) {
   const u = new URL(value);
   if (
@@ -145,6 +156,7 @@ type Config = {
   passport?: string;
   ps?: string;
   encoder?: string;
+  encoders?: string[];
   chunkBytes?: number;
   concurrency?: number;
   attempts?: number;
@@ -159,6 +171,7 @@ export class TikQuick {
   readonly passport: string;
   readonly ps: string;
   readonly encoder: string;
+  readonly encoders: string[];
   private fetcher: typeof fetch;
   private chunkBytes: number;
   private concurrency: number;
@@ -170,10 +183,20 @@ export class TikQuick {
       'passport',
     );
     this.ps = approvedBase(config.ps || 'https://byte.tikqcapi.site', 'ps');
-    this.encoder = approvedBase(
-      config.encoder || 'https://vapi.tikqcapi.site',
-      'encoder',
-    );
+    const configuredEncoders = config.encoders?.filter(Boolean);
+    if (configuredEncoders && configuredEncoders.length > 0) {
+      this.encoders = Array.from(
+        new Set(configuredEncoders.map((u) => approvedBase(u, 'encoder'))),
+      );
+    } else if (config.encoder) {
+      const primary = approvedBase(config.encoder, 'encoder');
+      this.encoders = defaultEncoders.includes(primary)
+        ? [primary, ...defaultEncoders.filter((u) => u !== primary)]
+        : [primary];
+    } else {
+      this.encoders = [...defaultEncoders];
+    }
+    this.encoder = this.encoders[0];
     this.fetcher = config.fetch || fetch;
     this.chunkBytes = config.chunkBytes ?? 20971520;
     this.concurrency = config.concurrency ?? 2;
@@ -447,6 +470,49 @@ export class TikQuick {
     );
     return this.complete(session, h);
   }
+  private async probeEncoderLoad(
+    origin: string,
+    signal: AbortSignal,
+  ): Promise<number | undefined> {
+    try {
+      const res = await this.fetcher(new URL('/loadz', origin), {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        return undefined;
+      }
+      const text = await res.text();
+      if (text.length > 4096) return undefined;
+      const parsed = loadSchema.safeParse(JSON.parse(text));
+      return parsed.success ? parsed.data.load : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  private async rankEncoders(
+    preferred: string,
+    signal: AbortSignal,
+  ): Promise<string[]> {
+    const candidates = Array.from(new Set([preferred, ...this.encoders]));
+    if (candidates.length <= 1) return candidates;
+    const measured = await Promise.all(
+      candidates.map(async (origin, index) => ({
+        origin,
+        index,
+        load: await this.probeEncoderLoad(origin, signal),
+      })),
+    );
+    measured.sort((a, b) => {
+      const aLoad = a.load ?? Number.POSITIVE_INFINITY;
+      const bLoad = b.load ?? Number.POSITIVE_INFINITY;
+      if (aLoad !== bLoad) return aLoad - bLoad;
+      return a.index - b.index;
+    });
+    return measured.map((entry) => entry.origin);
+  }
   async encoded(source: Source, h: Hooks, method: 'orion' | 'luna' = 'orion') {
     if (source.size > ENCODER_MAX_BYTES)
       throw new AppError(
@@ -464,22 +530,45 @@ export class TikQuick {
         h,
       ),
     );
-    if (approvedBase(token.encoder_server, 'encoder') !== this.encoder)
+    let preferredEncoder: string;
+    try {
+      preferredEncoder = approvedBase(token.encoder_server, 'encoder');
+    } catch {
       throw new ProviderError('ENCODER_ORIGIN');
-    const job = this.parseResponse(
-      z.object({ jobid: z.string().min(1), jobtoken: z.string().min(1) }),
-      await this.json(
-        this.encoder,
-        '/api/make',
-        { token: token.token },
-        { method: 'POST' },
-        h,
-      ),
-    );
+    }
+    const candidates = await this.rankEncoders(preferredEncoder, h.signal);
+    const makeSchema = z.object({
+      jobid: z.string().min(1),
+      jobtoken: z.string().min(1),
+    });
+    let encoderOrigin = candidates[0];
+    let job: z.infer<typeof makeSchema> | undefined;
+    let lastMakeError: unknown;
+    for (const candidate of candidates) {
+      try {
+        job = this.parseResponse(
+          makeSchema,
+          await this.json(
+            candidate,
+            '/api/make',
+            { token: token.token },
+            { method: 'POST' },
+            h,
+          ),
+        );
+        encoderOrigin = candidate;
+        break;
+      } catch (e) {
+        h.signal.throwIfAborted();
+        lastMakeError = e;
+        if (!(e instanceof ProviderError) || !e.retryable) throw e;
+      }
+    }
+    if (!job) throw lastMakeError ?? new ProviderError('PROVIDER_CONNECTION');
     await h.progress({ stage: 'connecting', provider_job_id: job.jobid });
     await this.chunks(
       source,
-      this.encoder,
+      encoderOrigin,
       (i) => `/api/upload/${i}`,
       () => job,
       5 * 1024 * 1024,
@@ -489,16 +578,16 @@ export class TikQuick {
     const finish = this.parseResponse(
       z.object({ sse: z.string() }),
       await this.json(
-        this.encoder,
+        encoderOrigin,
         '/api/upload/finish',
         job,
         { method: 'POST' },
         h,
       ),
     );
-    const progressUrl = new URL(finish.sse, this.encoder);
+    const progressUrl = new URL(finish.sse, encoderOrigin);
     if (
-      progressUrl.origin !== this.encoder ||
+      progressUrl.origin !== encoderOrigin ||
       progressUrl.username ||
       progressUrl.password ||
       progressUrl.search ||
@@ -515,7 +604,7 @@ export class TikQuick {
         });
       try {
         const response = await this.request(
-          this.encoder,
+          encoderOrigin,
           progressUrl.pathname,
           {},
           { method: 'GET' },
@@ -529,7 +618,7 @@ export class TikQuick {
           if (event.event === 'done') {
             encId = encoderOutputId(
               event.output_url_base64 || '',
-              this.encoder,
+              encoderOrigin,
             );
             break;
           }
