@@ -20,6 +20,7 @@ export async function GET(request: Request) {
         generatedAt: new Date().toISOString(),
         summary: directory.summary,
         users: directory.users,
+        subscriptionTiersIncomplete: directory.subscriptionTiersIncomplete,
         packs,
       },
       { headers: { 'Cache-Control': 'no-store' } },

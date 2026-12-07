@@ -6,6 +6,7 @@ import {
   computeUserPlan,
   formatCsvCell,
   isAdminIdentity,
+  resolvePremiumTierFromStripeSubscription,
   summarizeUsers,
   type RawUserBillingRow,
 } from '../apps/web/lib/admin';
@@ -178,7 +179,7 @@ describe('Admin user tier classification', () => {
     }
   });
 
-  it('computes accurate summary counts and conversion rate', () => {
+  it('computes accurate summary counts, premium tier breakdown, and conversion rate', () => {
     const records = [
       computeUserPlan(
         {
@@ -186,6 +187,27 @@ describe('Admin user tier classification', () => {
           userId: '1',
           billingStatus: 'active',
           accessUntil: '2026-12-01T00:00:00Z',
+          premiumTier: 'monthly',
+        },
+        now,
+      ),
+      computeUserPlan(
+        {
+          ...base,
+          userId: '1b',
+          billingStatus: 'active',
+          accessUntil: '2027-02-01T00:00:00Z',
+          premiumTier: 'quarterly',
+        },
+        now,
+      ),
+      computeUserPlan(
+        {
+          ...base,
+          userId: '1c',
+          billingStatus: 'active',
+          accessUntil: '2027-11-01T00:00:00Z',
+          premiumTier: 'yearly',
         },
         now,
       ),
@@ -209,15 +231,94 @@ describe('Admin user tier classification', () => {
       computeUserPlan({ ...base, userId: '8' }, now),
     ];
     expect(summarizeUsers(records)).toEqual({
-      totalUsers: 8,
-      premiumUsers: 4,
+      totalUsers: 10,
+      premiumUsers: 6,
       freeUsers: 4,
-      conversionRate: 50,
-      activeSubscriptions: 1,
+      conversionRate: 60,
+      activeSubscriptions: 3,
       ownerUsers: 1,
       promoterUsers: 1,
       testAccessUsers: 1,
+      premiumTierCounts: {
+        monthly: 1,
+        quarterly: 1,
+        halfYearly: 0,
+        yearly: 1,
+        unknown: 0,
+      },
     });
+  });
+
+  it('resolves Stripe subscription tiers by configured price ID, recurring interval, and metadata', () => {
+    const env = {
+      STRIPE_PRICE_MONTHLY: 'price_m',
+      STRIPE_PRICE_QUARTERLY: 'price_q',
+      STRIPE_PRICE_HALFYEARLY: 'price_h',
+      STRIPE_PRICE_YEARLY: 'price_y',
+    } as unknown as NodeJS.ProcessEnv;
+
+    expect(
+      resolvePremiumTierFromStripeSubscription(
+        { id: 'sub_1', items: { data: [{ price: { id: 'price_q' } }] } },
+        env,
+      ),
+    ).toBe('quarterly');
+
+    expect(
+      resolvePremiumTierFromStripeSubscription(
+        {
+          id: 'sub_2',
+          items: {
+            data: [
+              {
+                price: {
+                  id: 'price_legacy_6m',
+                  recurring: { interval: 'month', interval_count: 6 },
+                },
+              },
+            ],
+          },
+        },
+        env,
+      ),
+    ).toBe('halfYearly');
+
+    expect(
+      resolvePremiumTierFromStripeSubscription(
+        {
+          id: 'sub_3',
+          items: {
+            data: [
+              {
+                price: {
+                  id: 'price_legacy_1y',
+                  recurring: { interval: 'year', interval_count: 1 },
+                },
+              },
+            ],
+          },
+        },
+        env,
+      ),
+    ).toBe('yearly');
+
+    expect(
+      resolvePremiumTierFromStripeSubscription(
+        {
+          id: 'sub_4',
+          metadata: { forged_plan: 'monthly' },
+          items: { data: [] },
+        },
+        env,
+      ),
+    ).toBe('monthly');
+
+    expect(
+      resolvePremiumTierFromStripeSubscription(
+        { id: 'sub_5', items: { data: [{ price: { id: 'price_unknown' } }] } },
+        env,
+      ),
+    ).toBeNull();
   });
 });
 
@@ -243,11 +344,12 @@ describe('Admin CSV export safety', () => {
         stripeSubscriptionId: null,
         plan: 'premium',
         accessSource: 'subscription',
+        premiumTier: 'quarterly',
       },
     ]);
     expect(usersCsv.split('\r\n')).toHaveLength(2);
     expect(usersCsv).toContain(
-      'buyer@example.com,premium,active,subscription,2026-12-01T00:00:00Z,,2026-11-01T00:00:00Z,',
+      'buyer@example.com,premium,3 months,active,subscription,2026-12-01T00:00:00Z,,2026-11-01T00:00:00Z,',
     );
 
     const packsCsv = buildPackOrdersCsv([

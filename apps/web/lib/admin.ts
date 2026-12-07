@@ -4,7 +4,10 @@ import { z } from 'zod';
 import {
   isPermanentPremiumStatus,
   permanentRoleForEmail,
+  premiumPlans,
+  type PremiumPlan,
 } from '../../../packages/shared/src/plans';
+import { stripe } from './billing';
 import { database, rateLimit, user } from './server';
 import { packById } from './packs/catalog';
 import { ownerTestProduct } from './packs/owner-test';
@@ -14,10 +17,12 @@ import {
   buildPackOrdersCsv,
   buildUsersCsv,
   formatCsvCell,
+  premiumTierLabel,
   type AdminPackOrderRecord,
   type AdminPacksPayload,
   type AdminUserRecord,
   type AdminUsersSummary,
+  type PremiumTierCounts,
   type RawUserBillingRow,
 } from './admin-csv';
 
@@ -25,10 +30,13 @@ export {
   buildPackOrdersCsv,
   buildUsersCsv,
   formatCsvCell,
+  premiumTierLabel,
   type AdminPackOrderRecord,
   type AdminPacksPayload,
   type AdminUserRecord,
   type AdminUsersSummary,
+  type PremiumPlan,
+  type PremiumTierCounts,
   type RawUserBillingRow,
 };
 
@@ -95,6 +103,7 @@ export function computeUserPlan(
       testAccessUntil: null,
       plan: 'premium',
       accessSource: permanentRole,
+      premiumTier: null,
     };
   }
   const accessUntilMs = row.accessUntil
@@ -114,6 +123,7 @@ export function computeUserPlan(
     ...row,
     plan,
     accessSource,
+    premiumTier: row.premiumTier ?? null,
   };
 }
 
@@ -124,9 +134,26 @@ export function summarizeUsers(users: AdminUserRecord[]): AdminUsersSummary {
   let ownerUsers = 0;
   let promoterUsers = 0;
   let testAccessUsers = 0;
+  const premiumTierCounts: PremiumTierCounts = {
+    monthly: 0,
+    quarterly: 0,
+    halfYearly: 0,
+    yearly: 0,
+    unknown: 0,
+  };
   for (const record of users) {
     if (record.plan === 'premium') premiumUsers++;
-    if (record.accessSource === 'subscription') activeSubscriptions++;
+    if (record.accessSource === 'subscription') {
+      activeSubscriptions++;
+      if (
+        record.premiumTier &&
+        Object.hasOwn(premiumPlans, record.premiumTier)
+      ) {
+        premiumTierCounts[record.premiumTier]++;
+      } else {
+        premiumTierCounts.unknown++;
+      }
+    }
     if (record.accessSource === 'owner') ownerUsers++;
     if (record.accessSource === 'promoter') promoterUsers++;
     if (record.accessSource === 'test') testAccessUsers++;
@@ -143,7 +170,124 @@ export function summarizeUsers(users: AdminUserRecord[]): AdminUsersSummary {
     ownerUsers,
     promoterUsers,
     testAccessUsers,
+    premiumTierCounts,
   };
+}
+
+const stripeSubscriptionSchema = z.object({
+  id: z.string(),
+  metadata: z.record(z.string(), z.string()).nullable().optional(),
+  items: z
+    .object({
+      data: z.array(
+        z.object({
+          price: z
+            .object({
+              id: z.string(),
+              recurring: z
+                .object({
+                  interval: z.string(),
+                  interval_count: z.number(),
+                })
+                .nullable()
+                .optional(),
+            })
+            .optional(),
+        }),
+      ),
+    })
+    .optional(),
+});
+
+const stripeSubscriptionPageSchema = z.object({
+  data: z.array(stripeSubscriptionSchema),
+  has_more: z.boolean(),
+});
+
+export type StripeSubscriptionLike = z.infer<typeof stripeSubscriptionSchema>;
+
+export function resolvePremiumTierFromStripeSubscription(
+  sub: StripeSubscriptionLike,
+  env: NodeJS.ProcessEnv = process.env,
+): PremiumPlan | null {
+  const priceMap: Array<[string | undefined, PremiumPlan]> = [
+    [env.STRIPE_PRICE_MONTHLY, 'monthly'],
+    [env.STRIPE_PRICE_QUARTERLY, 'quarterly'],
+    [env.STRIPE_PRICE_HALFYEARLY, 'halfYearly'],
+    [env.STRIPE_PRICE_YEARLY, 'yearly'],
+  ];
+  const items = sub.items?.data ?? [];
+  for (const item of items) {
+    const priceId = item.price?.id;
+    if (!priceId) continue;
+    const matched = priceMap.find(([configured]) => configured === priceId);
+    if (matched) return matched[1];
+  }
+  for (const item of items) {
+    const recurring = item.price?.recurring;
+    if (!recurring) continue;
+    if (recurring.interval === 'month' && recurring.interval_count === 1)
+      return 'monthly';
+    if (recurring.interval === 'month' && recurring.interval_count === 3)
+      return 'quarterly';
+    if (recurring.interval === 'month' && recurring.interval_count === 6)
+      return 'halfYearly';
+    if (
+      (recurring.interval === 'year' && recurring.interval_count === 1) ||
+      (recurring.interval === 'month' && recurring.interval_count === 12)
+    )
+      return 'yearly';
+  }
+  const metaPlan = sub.metadata?.forged_plan;
+  if (metaPlan && Object.hasOwn(premiumPlans, metaPlan)) {
+    return metaPlan as PremiumPlan;
+  }
+  return null;
+}
+
+async function loadSubscriptionTiers(users: AdminUserRecord[]) {
+  const remaining = new Map<string, AdminUserRecord[]>();
+  for (const record of users) {
+    if (!record.stripeSubscriptionId) continue;
+    if (record.accessSource === 'owner' || record.accessSource === 'promoter')
+      continue;
+    const list = remaining.get(record.stripeSubscriptionId);
+    if (list) list.push(record);
+    else remaining.set(record.stripeSubscriptionId, [record]);
+  }
+  if (!remaining.size) return false;
+  if (
+    !process.env.STRIPE_SECRET_KEY ||
+    !/^sk_(test|live)_/.test(process.env.STRIPE_SECRET_KEY)
+  )
+    return true;
+  const query = new URLSearchParams({
+    status: 'all',
+    limit: '100',
+  });
+  const signal = AbortSignal.timeout(8000);
+  try {
+    for (let page = 0; page < 10 && remaining.size; page++) {
+      const { data, has_more } = stripeSubscriptionPageSchema.parse(
+        await stripe(`subscriptions?${query}`, undefined, undefined, signal),
+      );
+      for (const sub of data) {
+        const matchedUsers = remaining.get(sub.id);
+        if (!matchedUsers) continue;
+        const tier = resolvePremiumTierFromStripeSubscription(sub);
+        for (const record of matchedUsers) {
+          record.premiumTier = tier;
+        }
+        remaining.delete(sub.id);
+      }
+      const cursor = data.at(-1)?.id;
+      if (!has_more || !cursor) break;
+      query.set('starting_after', cursor);
+    }
+  } catch {
+    return true;
+  }
+  return remaining.size > 0;
 }
 
 async function loadUsersViaSupabaseServiceRole(): Promise<RawUserBillingRow[]> {
@@ -292,9 +436,12 @@ export async function loadAdminUsers(nowMs = Date.now()) {
       return timeB - timeA;
     });
 
+  const subscriptionTiersIncomplete = await loadSubscriptionTiers(users);
+
   return {
     summary: summarizeUsers(users),
     users,
+    subscriptionTiersIncomplete,
   };
 }
 

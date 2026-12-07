@@ -14,6 +14,7 @@ export async function stripe(
   path: string,
   fields?: Record<string, string>,
   idempotency?: string,
+  signal?: AbortSignal,
 ) {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key || !/^sk_(test|live)_/.test(key))
@@ -33,7 +34,7 @@ export async function stripe(
     },
     body: fields ? new URLSearchParams(fields) : undefined,
     cache: 'no-store',
-    signal: AbortSignal.timeout(15000),
+    signal: signal ?? AbortSignal.timeout(15000),
   });
   if (!response.ok)
     throw new AppError(
@@ -190,6 +191,7 @@ export async function checkout(request: Request, userId: string) {
       }),
       client_reference_id: userId,
       'subscription_data[metadata][forged_user_id]': userId,
+      'subscription_data[metadata][forged_plan]': plan,
       success_url: `${origin}/subscription?checkout=success`,
       cancel_url: `${origin}/subscription?checkout=cancelled`,
     });

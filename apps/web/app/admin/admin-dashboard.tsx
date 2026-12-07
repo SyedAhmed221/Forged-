@@ -18,10 +18,13 @@ import { authClient } from '../../lib/client';
 import {
   buildPackOrdersCsv,
   buildUsersCsv,
+  premiumTierLabel,
   type AdminOverviewPayload,
   type AdminPackOrderRecord,
   type AdminUserRecord,
+  type PremiumPlan,
 } from '../../lib/admin-csv';
+import { premiumPlans } from '../../../../packages/shared/src/plans';
 import { Button } from '../../components/ui/button';
 import styles from './admin.module.css';
 
@@ -112,6 +115,21 @@ function orderBadgeClass(status: string) {
   return `${styles.planBadge} ${styles.planFree}`;
 }
 
+const tierOrder: PremiumPlan[] = [
+  'monthly',
+  'quarterly',
+  'halfYearly',
+  'yearly',
+];
+
+function tierPriceSubtitle(plan: PremiumPlan) {
+  const { amount, months } = premiumPlans[plan];
+  const price = formatMoney(amount, 'GBP');
+  if (months === 1) return `${price} / month`;
+  if (months === 12) return `${price} / year`;
+  return `${price} / ${months} months`;
+}
+
 export function AdminDashboard() {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
@@ -119,6 +137,7 @@ export function AdminDashboard() {
   const [planFilter, setPlanFilter] = useState<'all' | 'premium' | 'free'>(
     'all',
   );
+  const [tierFilter, setTierFilter] = useState<'' | PremiumPlan>('');
   const [query, setQuery] = useState('');
   const [packStatusFilter, setPackStatusFilter] = useState<
     'all' | 'paid' | 'pending' | 'refunded'
@@ -199,15 +218,19 @@ export function AdminDashboard() {
     const term = query.trim().toLowerCase();
     return state.data.users.filter((record) => {
       if (planFilter !== 'all' && record.plan !== planFilter) return false;
+      if (tierFilter && record.premiumTier !== tierFilter) return false;
       if (!term) return true;
+      const tierText = premiumTierLabel(record.premiumTier).toLowerCase();
       return (
         record.email.toLowerCase().includes(term) ||
         record.billingStatus.toLowerCase().includes(term) ||
         record.accessSource.toLowerCase().includes(term) ||
-        record.plan.includes(term)
+        record.plan.includes(term) ||
+        tierText.includes(term) ||
+        (record.premiumTier ?? '').toLowerCase().includes(term)
       );
     });
-  }, [state, planFilter, query]);
+  }, [state, planFilter, tierFilter, query]);
 
   const packPromoCodes = useMemo(() => {
     if (state.status !== 'ready') return [];
@@ -329,8 +352,10 @@ export function AdminDashboard() {
     );
   }
 
-  const { summary, packs, generatedAt } = state.data;
+  const { summary, packs, generatedAt, subscriptionTiersIncomplete } =
+    state.data;
   const gbpRevenue = packs.summary?.revenueByCurrency.GBP ?? 0;
+  const tierCounts = summary.premiumTierCounts;
 
   return (
     <div className="page">
@@ -430,6 +455,70 @@ export function AdminDashboard() {
         </div>
       </div>
 
+      <section
+        className={styles.tierSection}
+        aria-label="Premium tier breakdown"
+      >
+        <div className={styles.tierSectionHeader}>
+          <span className={styles.tierSectionTitle}>
+            <Crown size={14} /> Premium tiers (active paid subscriptions)
+          </span>
+          {tierFilter && (
+            <button
+              type="button"
+              className={styles.clearTierButton}
+              onClick={() => setTierFilter('')}
+            >
+              Clear tier filter ({premiumTierLabel(tierFilter)})
+            </button>
+          )}
+        </div>
+        <div className={styles.tierGrid}>
+          {tierOrder.map((plan) => {
+            const count = tierCounts[plan];
+            const share =
+              summary.activeSubscriptions > 0
+                ? Math.round((count / summary.activeSubscriptions) * 100)
+                : 0;
+            const selected = tierFilter === plan;
+            return (
+              <button
+                key={plan}
+                type="button"
+                className={`${styles.tierCard} ${selected ? styles.tierCardActive : ''}`}
+                onClick={() => {
+                  setTab('users');
+                  setTierFilter(selected ? '' : plan);
+                  if (!selected) setPlanFilter('premium');
+                }}
+              >
+                <div className={styles.tierCardTop}>
+                  <span className={styles.tierCardName}>
+                    {premiumPlans[plan].label}
+                  </span>
+                  <span className={styles.tierCardPrice}>
+                    {tierPriceSubtitle(plan)}
+                  </span>
+                </div>
+                <strong className={styles.tierCardCount}>{count}</strong>
+                <span className={styles.tierCardMeta}>
+                  {share}% of {summary.activeSubscriptions} paid
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {tierCounts.unknown > 0 && (
+          <p className={`muted ${styles.tierNote}`}>
+            {tierCounts.unknown} active paid{' '}
+            {tierCounts.unknown === 1
+              ? 'subscription has'
+              : 'subscriptions have'}{' '}
+            an unresolved tier.
+          </p>
+        )}
+      </section>
+
       <div className={styles.tabsBar}>
         <div className={styles.tabs} role="tablist" aria-label="Admin views">
           <button
@@ -493,12 +582,34 @@ export function AdminDashboard() {
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by email or status…"
-                aria-label="Search users by email or status"
+                placeholder="Search by email, status, or tier…"
+                aria-label="Search users by email, status, or tier"
                 className={styles.searchInput}
               />
             </div>
+            <select
+              aria-label="Filter users by premium tier"
+              value={tierFilter}
+              onChange={(event) =>
+                setTierFilter(event.target.value as '' | PremiumPlan)
+              }
+              className={styles.promoFilter}
+            >
+              <option value="">All premium tiers</option>
+              {tierOrder.map((plan) => (
+                <option key={plan} value={plan}>
+                  {premiumPlans[plan].label} ({tierCounts[plan]})
+                </option>
+              ))}
+            </select>
           </div>
+
+          {subscriptionTiersIncomplete && (
+            <p className={`muted ${styles.tierWarning}`} role="status">
+              Some Stripe subscription tiers could not be loaded. Refresh to
+              retry.
+            </p>
+          )}
 
           {filteredUsers.length === 0 ? (
             <div className="empty-state">
@@ -512,6 +623,7 @@ export function AdminDashboard() {
                   <tr>
                     <th>Email</th>
                     <th>Plan</th>
+                    <th>Tier</th>
                     <th>Billing status</th>
                     <th>Access until</th>
                     <th>Signed up</th>
@@ -521,6 +633,7 @@ export function AdminDashboard() {
                 <tbody>
                   {filteredUsers.map((record) => {
                     const badge = planBadge(record);
+                    const tierLabel = premiumTierLabel(record.premiumTier);
                     return (
                       <tr key={record.userId}>
                         <td className={styles.emailCell}>
@@ -528,6 +641,15 @@ export function AdminDashboard() {
                         </td>
                         <td>
                           <span className={badge.className}>{badge.label}</span>
+                        </td>
+                        <td>
+                          {tierLabel ? (
+                            <span className={styles.tierBadge}>
+                              {tierLabel}
+                            </span>
+                          ) : (
+                            <span className={`muted ${styles.mono}`}>—</span>
+                          )}
                         </td>
                         <td className={`muted ${styles.mono}`}>
                           {billingStatusLabel(record)}

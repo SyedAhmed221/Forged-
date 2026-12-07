@@ -1,3 +1,10 @@
+import {
+  premiumPlans,
+  type PremiumPlan,
+} from '../../../packages/shared/src/plans';
+
+export type { PremiumPlan };
+
 export type RawUserBillingRow = {
   userId: string;
   email: string;
@@ -8,11 +15,17 @@ export type RawUserBillingRow = {
   testAccessUntil: string | null;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
+  premiumTier?: PremiumPlan | null;
 };
 
-export type AdminUserRecord = RawUserBillingRow & {
+export type AdminUserRecord = Omit<RawUserBillingRow, 'premiumTier'> & {
   plan: 'premium' | 'free';
   accessSource: 'owner' | 'promoter' | 'subscription' | 'test' | 'none';
+  premiumTier: PremiumPlan | null;
+};
+
+export type PremiumTierCounts = Record<PremiumPlan, number> & {
+  unknown: number;
 };
 
 export type AdminUsersSummary = {
@@ -24,6 +37,7 @@ export type AdminUsersSummary = {
   ownerUsers: number;
   promoterUsers: number;
   testAccessUsers: number;
+  premiumTierCounts: PremiumTierCounts;
 };
 
 export type AdminPackOrderRecord = {
@@ -62,8 +76,14 @@ export type AdminOverviewPayload = {
   generatedAt: string;
   summary: AdminUsersSummary;
   users: AdminUserRecord[];
+  subscriptionTiersIncomplete?: boolean;
   packs: AdminPacksPayload;
 };
+
+export function premiumTierLabel(tier: PremiumPlan | null | undefined): string {
+  if (!tier || !Object.hasOwn(premiumPlans, tier)) return '';
+  return premiumPlans[tier].label;
+}
 
 export function formatCsvCell(value: unknown): string {
   const raw = value === null || value === undefined ? '' : String(value);
@@ -78,6 +98,7 @@ export function buildUsersCsv(users: AdminUserRecord[]): string {
   const header = [
     'email',
     'plan',
+    'premium_tier',
     'billing_status',
     'access_source',
     'access_until',
@@ -91,6 +112,7 @@ export function buildUsersCsv(users: AdminUserRecord[]): string {
       [
         record.email,
         record.plan,
+        premiumTierLabel(record.premiumTier),
         record.billingStatus,
         record.accessSource,
         record.accessUntil ?? '',
