@@ -37,9 +37,13 @@ export async function reserveVideo(
 
 export const instantPatchStage = 'instant_patch_local';
 
-export async function createUpload(request: Request, userId: string) {
+export async function createUpload(
+  request: Request,
+  userId: string,
+  identity?: { email?: string },
+) {
   const data = uploadSchema.parse(await request.json());
-  const limits = await entitlement(userId);
+  const limits = await entitlement(userId, identity?.email);
   const allowedSize =
     limits.tier === 'premium' && data.use_encoder
       ? ENCODER_MAX_BYTES
@@ -186,8 +190,12 @@ export async function listJobs(request: Request, userId: string) {
     };
   });
 }
-export async function usage(_request: Request, userId: string) {
-  const limits = await entitlement(userId);
+export async function usage(
+  _request: Request,
+  userId: string,
+  identity?: { email?: string },
+) {
+  const limits = await entitlement(userId, identity?.email);
   return transaction(userId, async (db) => {
     const r = await db.query(
       "select submitted_jobs,completed_jobs,uploaded_bytes::float8,processed_bytes::float8 from usage_counters where user_id=$1 and usage_date=(now() at time zone 'UTC')::date",
