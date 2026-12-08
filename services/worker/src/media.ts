@@ -199,7 +199,7 @@ export async function compressToLimit(
         '-c:v',
         'libx264',
         '-preset',
-        'veryfast',
+        'superfast',
         '-b:v',
         String(bitrate),
         '-maxrate',
