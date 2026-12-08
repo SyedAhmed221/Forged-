@@ -11,6 +11,7 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
+import { open, rm } from 'node:fs/promises';
 import { AppError } from './index';
 let client: S3Client;
 export function storage() {
@@ -119,18 +120,153 @@ export async function downloadUrl(key: string, filename: string) {
     { expiresIn: 60 },
   );
 }
-export async function toFile(key: string, path: string, signal: AbortSignal) {
-  const r = await storage().send(
-    new GetObjectCommand({ Bucket: bucket(), Key: key }),
+const DOWNLOAD_PART_BYTES = 16 * 1024 * 1024;
+const DOWNLOAD_CONCURRENCY = 4;
+const DOWNLOAD_WRITE_BUFFER_BYTES = 1024 * 1024;
+
+export async function toFile(
+  key: string,
+  path: string,
+  signal: AbortSignal,
+  partBytes = DOWNLOAD_PART_BYTES,
+) {
+  const meta = await storage().send(
+    new HeadObjectCommand({ Bucket: bucket(), Key: key }),
     { abortSignal: signal },
   );
-  if (!r.Body)
-    throw new AppError('OBJECT_MISSING', 'Stored file is missing', 502);
-  await pipeline(
-    r.Body as Readable,
-    createWriteStream(path, { highWaterMark: 1024 * 1024 }),
-    { signal },
-  );
+  const total = meta.ContentLength;
+  const etag = meta.ETag;
+  if (!total || total <= partBytes) {
+    const r = await storage().send(
+      new GetObjectCommand({
+        Bucket: bucket(),
+        Key: key,
+        ...(etag ? { IfMatch: etag } : {}),
+      }),
+      { abortSignal: signal },
+    );
+    if (!r.Body)
+      throw new AppError('OBJECT_MISSING', 'Stored file is missing', 502);
+    await pipeline(
+      r.Body as Readable,
+      createWriteStream(path, { highWaterMark: DOWNLOAD_WRITE_BUFFER_BYTES }),
+      { signal },
+    );
+    return;
+  }
+
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (let start = 0; start < total; start += partBytes) {
+    ranges.push({ start, end: Math.min(start + partBytes - 1, total - 1) });
+  }
+  const fh = await open(path, 'w', 0o600);
+  const abort = new AbortController();
+  const combined = AbortSignal.any([signal, abort.signal]);
+  let cursor = 0;
+  const flush = async (data: Buffer, len: number, pos: number) => {
+    let sent = 0;
+    while (sent < len) {
+      const { bytesWritten } = await fh.write(
+        data,
+        sent,
+        len - sent,
+        pos + sent,
+      );
+      if (!bytesWritten)
+        throw new AppError(
+          'OBJECT_MISSING',
+          'Could not write downloaded file',
+          502,
+        );
+      sent += bytesWritten;
+    }
+  };
+  let failed = false;
+  try {
+    await fh.truncate(total);
+    const workers = Math.min(DOWNLOAD_CONCURRENCY, ranges.length);
+    const results = await Promise.allSettled(
+      Array.from({ length: workers }, async () => {
+        const scratch = Buffer.allocUnsafe(
+          Math.min(DOWNLOAD_WRITE_BUFFER_BYTES, partBytes),
+        );
+        try {
+          while (cursor < ranges.length) {
+            combined.throwIfAborted();
+            const range = ranges[cursor++];
+            const expected = range.end - range.start + 1;
+            const r = await storage().send(
+              new GetObjectCommand({
+                Bucket: bucket(),
+                Key: key,
+                Range: `bytes=${range.start}-${range.end}`,
+                ...(etag ? { IfMatch: etag } : {}),
+              }),
+              { abortSignal: combined },
+            );
+            if (!r.Body)
+              throw new AppError(
+                'OBJECT_MISSING',
+                'Stored file is missing',
+                502,
+              );
+            let buffered = 0;
+            let filePos = range.start;
+            let written = 0;
+            for await (const raw of r.Body as Readable) {
+              combined.throwIfAborted();
+              const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+              if (written + buffered + chunk.length > expected)
+                throw new AppError(
+                  'OBJECT_MISSING',
+                  'Stored file range size mismatch',
+                  502,
+                );
+              let chunkOffset = 0;
+              while (chunkOffset < chunk.length) {
+                const space = scratch.length - buffered;
+                const take = Math.min(space, chunk.length - chunkOffset);
+                chunk.copy(scratch, buffered, chunkOffset, chunkOffset + take);
+                buffered += take;
+                chunkOffset += take;
+                if (buffered === scratch.length) {
+                  await flush(scratch, buffered, filePos);
+                  filePos += buffered;
+                  written += buffered;
+                  buffered = 0;
+                }
+              }
+            }
+            if (buffered > 0) {
+              await flush(scratch, buffered, filePos);
+              filePos += buffered;
+              written += buffered;
+            }
+            if (written !== expected)
+              throw new AppError(
+                'OBJECT_MISSING',
+                'Stored file download was incomplete',
+                502,
+              );
+          }
+        } catch (err) {
+          abort.abort();
+          throw err;
+        }
+      }),
+    );
+    const failure = results.find((r) => r.status === 'rejected');
+    if (failure?.status === 'rejected') {
+      failed = true;
+      throw failure.reason;
+    }
+  } catch (err) {
+    failed = true;
+    throw err;
+  } finally {
+    await fh.close().catch(() => {});
+    if (failed) await rm(path, { force: true }).catch(() => {});
+  }
 }
 export async function storeOutput(
   response: Response,
