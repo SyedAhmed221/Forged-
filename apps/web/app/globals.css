@@ -2512,25 +2512,29 @@ td {
   }
 }
 .brand-logo {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   position: relative;
-  width: 190px;
-  height: 116px;
-  overflow: hidden;
+  width: 180px;
+  height: 66px;
+  overflow: visible;
   flex-shrink: 0;
-  border-radius: 8px;
-  background: #000;
+  background: transparent;
 }
 .brand-logo img {
-  position: absolute;
+  display: block;
   width: 100%;
-  height: auto;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 12px rgb(138 190 255 / 18%));
+}
+.brand {
+  justify-content: center;
 }
 .brand .brand-logo {
-  width: 190px;
+  width: 184px;
+  height: 68px;
 }
 .footer-brand {
   display: flex;
@@ -2538,8 +2542,8 @@ td {
   gap: 12px;
 }
 .footer-brand .brand-logo {
-  width: 70px;
-  height: 44px;
+  width: 76px;
+  height: 28px;
 }
 .mobile-brand {
   display: none;
@@ -2560,8 +2564,8 @@ td {
     display: block;
   }
   .mobile-brand .brand-logo {
-    width: 82px;
-    height: 50px;
+    width: 84px;
+    height: 32px;
   }
   .topbar {
     gap: 12px;
@@ -3661,8 +3665,8 @@ input[type='range'] {
   gap: 11px;
 }
 .marketing-brand .brand-logo {
-  width: 54px;
-  height: 36px;
+  width: 80px;
+  height: 30px;
 }
 .marketing-header nav {
   display: flex;
@@ -3732,8 +3736,43 @@ input[type='range'] {
 }
 .hero-stage {
   display: grid;
-  gap: clamp(32px, 4.5vw, 52px);
+  gap: clamp(24px, 4vw, 44px);
   justify-items: center;
+}
+.hero-banner {
+  position: relative;
+  width: 100%;
+  max-width: 960px;
+  overflow: hidden;
+  border-radius: 18px;
+  -webkit-mask-image:
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      #000 12%,
+      #000 84%,
+      transparent 100%
+    ),
+    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      #000 12%,
+      #000 84%,
+      transparent 100%
+    ),
+    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-composite: intersect;
+}
+.hero-banner img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+  object-fit: cover;
+  object-position: center;
 }
 .hero-centered {
   display: grid;
@@ -3995,8 +4034,8 @@ input[type='range'] {
     gap: 7px;
   }
   .marketing-brand .brand-logo {
-    width: 40px;
-    height: 28px;
+    width: 56px;
+    height: 22px;
   }
   .marketing-header > .button {
     min-height: 36px;

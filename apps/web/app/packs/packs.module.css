@@ -3,6 +3,22 @@
   margin-inline: auto;
   padding: clamp(24px, 5vw, 60px) clamp(16px, 4vw, 40px);
 }
+.banner {
+  position: relative;
+  margin: 0 0 28px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: #000;
+  overflow: hidden;
+}
+.banner img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 290px;
+  object-fit: cover;
+  object-position: center;
+}
 .heading {
   margin: 0 0 28px;
 }

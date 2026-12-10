@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -57,6 +58,16 @@ export default function Home() {
         </section>
       )}
       <section className="hero-stage">
+        <div className="hero-banner">
+          <Image
+            src="/branding/fq-banner.webp"
+            alt="Forge Quality chrome emblem"
+            width={1600}
+            height={640}
+            sizes="(max-width: 960px) 100vw, 960px"
+            priority
+          />
+        </div>
         <div className="hero-centered">
           <h1>You made it. Now make it upload-ready.</h1>
           <p>

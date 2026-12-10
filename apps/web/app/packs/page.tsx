@@ -12,6 +12,16 @@ export default function PacksPage() {
   const packs = storefrontPacks();
   return (
     <>
+      <div className={styles.banner}>
+        <Image
+          src="/branding/fq-banner.webp"
+          alt="Forge Quality chrome banner"
+          width={1600}
+          height={640}
+          sizes="(max-width: 1120px) 100vw, 1040px"
+          priority
+        />
+      </div>
       <header className={styles.heading}>
         <h1>Forge Quality Packs</h1>
         <p>One-time purchase. No subscription.</p>

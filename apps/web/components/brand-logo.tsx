@@ -4,11 +4,12 @@ export function BrandLogo({ className = '' }: { className?: string }) {
   return (
     <span className={`brand-logo ${className}`}>
       <Image
-        src="/branding/forged-logo.jpg"
-        alt="Forged — Forge Quality"
-        width={2048}
-        height={2048}
-        sizes="(max-width: 640px) 140px, 220px"
+        src="/branding/fq-logo.png"
+        alt="Forge Quality"
+        width={680}
+        height={239}
+        sizes="(max-width: 640px) 100px, 200px"
+        priority
       />
     </span>
   );

@@ -36,6 +36,26 @@ export const metadata: Metadata = {
   },
   description:
     'A private workspace for TikTok upload optimization. Upload, optimize, and download your next video.',
+  openGraph: {
+    title: 'Forge Quality — Your video, ready for what’s next.',
+    description:
+      'A private workspace for TikTok upload optimization. Upload, optimize, and download your next video.',
+    images: [
+      {
+        url: '/branding/fq-banner.jpg',
+        width: 1600,
+        height: 640,
+        alt: 'Forge Quality',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Forge Quality — Your video, ready for what’s next.',
+    description:
+      'A private workspace for TikTok upload optimization. Upload, optimize, and download your next video.',
+    images: ['/branding/fq-banner.jpg'],
+  },
 };
 export default function RootLayout({
   children,
