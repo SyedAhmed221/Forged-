@@ -34,9 +34,7 @@ vi.mock('../apps/web/lib/server', () => ({
       handler(request, 'test-user'),
   transaction: (
     _userId: string,
-    callback: (db: {
-      query: typeof query;
-    }) => Promise<unknown>,
+    callback: (db: { query: typeof query }) => Promise<unknown>,
   ) => callback({ query }),
 }));
 vi.mock('../packages/shared/src/storage', () => ({
@@ -142,4 +140,40 @@ it('gets a new token after a patch authentication failure and returns the patch'
     size: 12,
   });
   expect(usedTokens).toEqual([firstToken, secondToken]);
+});
+
+it('accepts large ghost tails over 131 KB (longer 60 fps videos)', async () => {
+  vi.stubEnv('TIKQUICK_API_KEY', 'test-key');
+  const ghostBytes = 190_000;
+  const ghostHex = 'ab'.repeat(ghostBytes);
+  const fileSize = 400_000;
+  vi.stubGlobal('fetch', async (url: URL) => {
+    if (url.pathname.endsWith('/genotu')) {
+      return Response.json({
+        user_id: 'provider-user',
+        token: 'c'.repeat(64),
+      });
+    }
+    return Response.json({
+      patched_prefix_b64: 'AQID',
+      patched_prefix_size: 3,
+      client_prefix_size: 2,
+      ghost_sample_hex: ghostHex,
+      ghost_offset: fileSize + 1,
+      final_size: fileSize + 1 + ghostBytes,
+    });
+  });
+  const request = new Request('https://example.com/api/instant-patch', {
+    method: 'POST',
+    headers: { 'X-Original-File-Size': String(fileSize) },
+    body: new Uint8Array([1, 2]),
+  });
+
+  await expect(POST(request)).resolves.toEqual({
+    fallback: false,
+    jobId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    prefix: 'AQID',
+    ghost: ghostHex,
+    size: fileSize + 1 + ghostBytes,
+  });
 });

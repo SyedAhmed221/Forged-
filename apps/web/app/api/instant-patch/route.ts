@@ -53,7 +53,7 @@ const patchResponse = z.object({
   client_prefix_size: z.number().int().positive(),
   ghost_sample_hex: z
     .string()
-    .max(262144)
+    .max((maxPrefixBytes + 131072) * 2)
     .regex(/^(?:[0-9a-f]{2})+$/i),
   ghost_offset: z.number().int().nonnegative(),
   final_size: z.number().int().positive(),
@@ -114,7 +114,7 @@ async function requestPatch(
       }
       return patchResponse.parse(
         JSON.parse(
-          new TextDecoder().decode(await boundedBody(response, 2_400_000)),
+          new TextDecoder().decode(await boundedBody(response, 4_500_000)),
         ),
       );
     }

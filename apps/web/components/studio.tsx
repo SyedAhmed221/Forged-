@@ -288,9 +288,10 @@ export function Studio({
       const prefix = Uint8Array.from(atob(result.prefix), (char) =>
         char.charCodeAt(0),
       );
-      const ghost = Uint8Array.from(result.ghost.match(/../g) || [], (byte) =>
-        Number.parseInt(byte, 16),
-      );
+      const ghost = new Uint8Array(result.ghost.length / 2);
+      for (let i = 0; i < ghost.length; i++) {
+        ghost[i] = Number.parseInt(result.ghost.slice(i * 2, i * 2 + 2), 16);
+      }
       setInstantResult({
         jobId: result.jobId,
         blob: assembleMp4(prefix, prepared.payload, ghost, result.size),
