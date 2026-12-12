@@ -3298,15 +3298,48 @@ input[type='range'] {
   padding: 12px 10px;
 }
 .subscription-footnote {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 10px;
-  padding: 26px 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  text-align: center;
   color: #9197a4;
 }
 .subscription-footnote p {
-  font-size: 13px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.subscription-footnote-lead {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #b8becb;
+}
+.subscription-footnote-lead svg {
+  flex-shrink: 0;
+}
+.subscription-footnote-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e6ebf5;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+.subscription-footnote-link:hover:not(:disabled) {
+  color: #ffffff;
+}
+.subscription-footnote-link:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 @media (max-width: 1200px) {
   .subscription-prices {

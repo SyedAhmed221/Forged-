@@ -308,14 +308,37 @@ export function Subscription({
         })}
       </div>
       <div className="subscription-footnote">
-        <ShieldCheck size={18} />
-        <p>
-          Secure checkout with Stripe · All prices in GBP · Renews automatically
-          until cancelled.
-          <br />
-          {live
-            ? 'Your subscription starts after payment confirmation. Cancel anytime through Manage billing.'
-            : 'Sandbox payments are enabled during testing. No real payment is taken.'}
+        <p className="subscription-footnote-lead">
+          <ShieldCheck size={16} aria-hidden="true" />
+          <span>
+            Secure checkout via Stripe · All prices in GBP · Auto-renews until
+            cancelled.
+          </span>
+        </p>
+        <p className="subscription-footnote-sub">
+          {live ? (
+            <>
+              Access begins immediately after payment. Cancel or update anytime
+              in{' '}
+              {tier ? (
+                <button
+                  type="button"
+                  className="subscription-footnote-link"
+                  disabled={busy}
+                  onClick={() => void open('/api/billing/portal')}
+                >
+                  Manage billing
+                </button>
+              ) : (
+                <Link href="/login" className="subscription-footnote-link">
+                  Manage billing
+                </Link>
+              )}
+              .
+            </>
+          ) : (
+            'Sandbox payments are enabled during testing. No real payment is taken.'
+          )}
         </p>
       </div>
     </>
