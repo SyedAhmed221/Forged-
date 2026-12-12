@@ -19,10 +19,6 @@ export function firstMonthCoupon(nowMs = Date.now()) {
   ) {
     return undefined;
   }
-  const configuredEnd = process.env.STRIPE_FIRST_MONTH_OFFER_ENDS_AT?.trim();
-  if (configuredEnd) {
-    const endMs = Date.parse(configuredEnd);
-    if (Number.isFinite(endMs) && endMs <= nowMs) return undefined;
-  }
+  if (!firstMonthOfferEndsAt(nowMs)) return undefined;
   return coupon;
 }

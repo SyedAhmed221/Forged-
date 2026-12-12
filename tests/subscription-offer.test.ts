@@ -30,6 +30,10 @@ it.each([
     vi.stubEnv('STRIPE_PRICE_MONTHLY', 'price_monthly');
     vi.stubEnv('STRIPE_PRICE_QUARTERLY', 'price_quarterly');
     vi.stubEnv('STRIPE_FIRST_MONTH_COUPON', 'intro');
+    vi.stubEnv(
+      'STRIPE_FIRST_MONTH_OFFER_ENDS_AT',
+      new Date(Date.now() + 86_400_000).toISOString(),
+    );
     query.mockResolvedValue({
       rows: [
         {
@@ -77,7 +81,9 @@ it('returns the 5-day default offer end date and respects STRIPE_FIRST_MONTH_OFF
   expect(firstMonthOfferEndsAt(Date.parse('2026-12-06T00:00:00Z'))).toBe(
     '2026-12-10T23:59:59.000Z',
   );
+  expect(firstMonthCoupon(Date.parse('2026-12-06T00:00:00Z'))).toBe('intro');
   expect(firstMonthOfferEndsAt(Date.parse('2026-12-11T00:00:00Z'))).toBeNull();
+  expect(firstMonthCoupon(Date.parse('2026-12-11T00:00:00Z'))).toBeUndefined();
 
   vi.stubEnv('STRIPE_FIRST_MONTH_OFFER_ENDS_AT', '2026-12-15T12:00:00Z');
   expect(firstMonthOfferEndsAt(Date.parse('2026-12-12T00:00:00Z'))).toBe(
