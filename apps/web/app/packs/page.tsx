@@ -24,7 +24,10 @@ export default function PacksPage() {
       </div>
       <header className={styles.heading}>
         <h1>Forge Quality Packs</h1>
-        <p>One-time purchase. No subscription.</p>
+        <p>
+          One-time purchase. No subscription. Open a ticket in our Discord
+          server to purchase any pack.
+        </p>
       </header>
       {packs.length ? (
         <div className={styles.grid}>

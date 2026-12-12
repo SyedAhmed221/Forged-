@@ -107,8 +107,7 @@ const catalog: Pack[] = [
       'Regular method updates',
       'A detailed call to discuss the process and your quality setup',
     ],
-    sizeLabel:
-      'Delivery files and formats will be confirmed before checkout opens.',
+    sizeLabel: 'Delivered directly via your Discord ticket once confirmed.',
     licence: pendingLicence,
     fileKey: '',
     downloadName: 'jago-full-quality-pack.zip',
@@ -121,7 +120,7 @@ const catalog: Pack[] = [
     description:
       'Send us your clip and we’ll run it through our full Max Quality pipeline for you — ready to post in maximum quality.',
     details:
-      'Don’t want to set up the full PC workflow yourself? Let us do it for you.\n\nSend us your clip and we’ll run it through the exact Max Quality process we use on our own content — enhancing sharpness, clarity and smoothness so TikTok’s compression doesn’t crush your detail.\n\nAfter checkout, email your clip (or a Google Drive / WeTransfer link) along with your order reference to jagofq@gmail.com and we’ll send your quality-maxed video back to you.',
+      'Don’t want to set up the full PC workflow yourself? Let us do it for you.\n\nSend us your clip and we’ll run it through the exact Max Quality process we use on our own content — enhancing sharpness, clarity and smoothness so TikTok’s compression doesn’t crush your detail.\n\nOpen a ticket in our Discord server to order and share your clip — we’ll send your quality-maxed video straight back to you.',
     priceMinor: 3000,
     currency: 'GBP',
     images,
@@ -129,10 +128,10 @@ const catalog: Pack[] = [
       'Full Max Quality processing done for you on 1 video clip',
       'Enhanced sharpness, clarity and smoothness using our exact workflow',
       'Exported and prepared specifically to hold maximum quality on TikTok',
-      'Finished video delivered directly back to your email',
+      'Finished video delivered directly back to you via your Discord ticket',
     ],
     sizeLabel:
-      'Done-for-you service · Email your clip and order reference to jagofq@gmail.com after payment.',
+      'Done-for-you service · Open a ticket in our Discord server to order and send your clip.',
     licence:
       'For your own use on personal or commercial content. Includes full Max Quality processing for one video clip per purchase.',
     fulfilment: 'service',

@@ -2,15 +2,18 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import {
-  packAvailable,
   packBySlug,
   packageOptions,
   packPrice,
 } from '../../../lib/packs/catalog';
-import { checkoutEnabled } from '../../../lib/packs/stripe';
-import { PackCheckout, PrivatePackTest } from '../pack-client';
+import { Button } from '../../../components/ui/button';
+import {
+  DISCORD_INVITE_URL,
+  DISCORD_TICKETS_URL,
+  DiscordIcon,
+} from '../../../components/discord-icon';
 import styles from '../packs.module.css';
 
 import {
@@ -134,30 +137,39 @@ export default async function PackDetail({ params }: Props) {
               <a href={`mailto:${packSupport}`}>Contact support</a>
             </p>
             {pack.purchaseNotice && <p>{pack.purchaseNotice}</p>}
-            {pack.fulfilment === 'service' ? (
-              <p>
-                Your receipt and order reference go to the email address you
-                enter at checkout. After payment, email your clip and order
-                reference to <a href={`mailto:${packSupport}`}>{packSupport}</a>
-                .
+            <p>
+              {pack.fulfilment === 'service'
+                ? 'To order this service, open a ticket in our Discord server and let our team know you want to order We Quality Max Your Vid.'
+                : `To purchase ${[pack.name, pack.packageLabel].filter(Boolean).join(' — ')}, open a ticket in our Discord server and our team will get you set up.`}
+            </p>
+            <div className={styles.discordPurchase}>
+              <Button
+                asChild
+                size="lg"
+                className={`button-discord ${styles.discordButton}`}
+              >
+                <a
+                  href={DISCORD_TICKETS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <DiscordIcon size={18} />
+                  Open a ticket on Discord
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </a>
+              </Button>
+              <p className={styles.discordHelper}>
+                Not in the server yet?{' '}
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Join our Discord
+                </a>{' '}
+                first, then open a ticket.
               </p>
-            ) : (
-              <p>
-                Your receipt and download link go to the email address you enter
-                at checkout.
-              </p>
-            )}
-            {packAvailable(pack) && checkoutEnabled() ? (
-              <>
-                <PackCheckout
-                  productId={pack.id}
-                  fulfilment={pack.fulfilment}
-                />
-                {pack.id === 'max-quality-standard' && <PrivatePackTest />}
-              </>
-            ) : (
-              <p>Purchase available soon.</p>
-            )}
+            </div>
           </div>
         </aside>
       </div>

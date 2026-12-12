@@ -130,6 +130,26 @@
 .checkout code {
   overflow-wrap: anywhere;
 }
+.discordPurchase {
+  width: 100%;
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+}
+.discordButton {
+  width: 100%;
+  justify-content: center;
+  text-decoration: none;
+}
+.discordHelper {
+  font-size: 13px;
+  color: var(--muted);
+}
+.discordHelper a {
+  color: #e6e8f1;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 @media (max-width: 800px) {
   .detail {
     grid-template-columns: 1fr;

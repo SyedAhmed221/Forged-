@@ -501,10 +501,6 @@ export function Shell({
             </strong>
           </div>
           <div className="topbar-right">
-            <span className="status-chip">
-              <span />
-              PRIVATE BY DESIGN
-            </span>
             <Link href="/optimize" className="top-link">
               Create something better <ArrowUpRight size={14} />
             </Link>
