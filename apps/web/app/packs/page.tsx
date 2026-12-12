@@ -14,10 +14,10 @@ export default function PacksPage() {
     <>
       <div className={styles.banner}>
         <Image
-          src="/branding/fq-banner.webp"
-          alt="Forge Quality chrome banner"
+          src="/branding/packs-banner.webp"
+          alt="Forge Quality chrome emblem banner"
           width={1600}
-          height={640}
+          height={440}
           sizes="(max-width: 1120px) 100vw, 1040px"
           priority
         />

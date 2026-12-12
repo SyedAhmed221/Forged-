@@ -6,16 +6,15 @@
 .banner {
   position: relative;
   margin: 0 0 28px;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid var(--border);
-  background: #000;
+  background: #07080b;
   overflow: hidden;
 }
 .banner img {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 290px;
   object-fit: cover;
   object-position: center;
 }
