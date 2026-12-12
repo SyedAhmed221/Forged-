@@ -101,7 +101,12 @@ const catalog: Pack[] = [
       'We’ll arrange a call with you to discuss everything in detail and help you get the best quality possible.',
     priceMinor: 50000,
     currency: 'GBP',
-    images,
+    images: [
+      {
+        src: '/packs/jago-pack.webp',
+        alt: 'JAGO Full Quality Pack chrome logo',
+      },
+    ],
     contents: [
       'JAGO’s full quality method from start to finish',
       'Regular method updates',
