@@ -45,22 +45,26 @@ export default function PacksPage() {
               <div className={styles.cardBody}>
                 <h2>{pack.name}</h2>
                 <p>{pack.description}</p>
-                {packageOptions(pack).map((option) => (
-                  <p key={option.id}>
-                    {option.packageLabel && (
-                      <span>{option.packageLabel} · </span>
-                    )}
-                    <strong>{packPrice(option)}</strong>
-                  </p>
-                ))}
-                <Button asChild>
-                  <Link
-                    href={`/packs/${pack.slug}`}
-                    aria-label={`${pack.ctaLabel ?? 'View pack'} — ${pack.name}`}
-                  >
-                    {pack.ctaLabel ?? 'View pack'}
-                  </Link>
-                </Button>
+                <div className={styles.cardFooter}>
+                  <div className={styles.cardPrices}>
+                    {packageOptions(pack).map((option) => (
+                      <p key={option.id}>
+                        {option.packageLabel && (
+                          <span>{option.packageLabel} · </span>
+                        )}
+                        <strong>{packPrice(option)}</strong>
+                      </p>
+                    ))}
+                  </div>
+                  <Button asChild className={styles.cardAction}>
+                    <Link
+                      href={`/packs/${pack.slug}`}
+                      aria-label={`${pack.ctaLabel ?? 'View pack'} — ${pack.name}`}
+                    >
+                      {pack.ctaLabel ?? 'View pack'}
+                    </Link>
+                  </Button>
+                </div>
               </div>
             </article>
           ))}

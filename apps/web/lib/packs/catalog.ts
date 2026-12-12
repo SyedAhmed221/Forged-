@@ -140,7 +140,7 @@ const catalog: Pack[] = [
     licence:
       'For your own use on personal or commercial content. Includes full Max Quality processing for one video clip per purchase.',
     fulfilment: 'service',
-    ctaLabel: 'Order now',
+    ctaLabel: 'View pack',
     fileKey: '',
     downloadName: '',
     active: true,

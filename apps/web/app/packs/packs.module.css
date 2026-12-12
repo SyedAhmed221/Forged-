@@ -40,6 +40,31 @@
 }
 .grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  align-items: stretch;
+}
+.grid .card {
+  display: flex;
+  flex-direction: column;
+}
+.grid .cardBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.cardFooter {
+  margin-top: auto;
+  padding-top: 8px;
+  display: grid;
+  gap: 14px;
+}
+.cardPrices {
+  display: grid;
+  gap: 6px;
+}
+.cardAction {
+  width: 100%;
+  justify-content: center;
 }
 .detail {
   grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
