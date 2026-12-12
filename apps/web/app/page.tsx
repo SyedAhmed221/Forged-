@@ -8,55 +8,11 @@ import {
 } from 'lucide-react';
 import { HeroComparison } from '../components/hero-comparison';
 import { DISCORD_INVITE_URL, DiscordIcon } from '../components/discord-icon';
-import { OfferCountdown } from '../components/offer-countdown';
 import { Button } from '../components/ui/button';
-import {
-  firstMonthPercentOff,
-  firstMonthPrice,
-  premiumPlans,
-} from '../../../packages/shared/src/plans';
-import {
-  firstMonthCoupon,
-  firstMonthOfferEndsAt,
-} from '../lib/subscription-offer';
 
 export default function Home() {
-  const offerActive = Boolean(firstMonthCoupon());
-  const offerEndsAt = offerActive ? firstMonthOfferEndsAt() : null;
   return (
     <div className="page landing">
-      {offerActive && (
-        <section
-          className="premium-announcement"
-          aria-labelledby="premium-offer-heading"
-        >
-          <div className="premium-announcement-copy">
-            <h2 id="premium-offer-heading">
-              Your first month of Premium is half price
-            </h2>
-            <p>
-              Limited launch offer: unlock 4K, 120 FPS, 400 MB uploads, and
-              unlimited passes for{' '}
-              <strong>£{(firstMonthPrice / 100).toFixed(2)}</strong>{' '}
-              <span className="premium-strike">
-                £{premiumPlans.monthly.amount / 100}
-              </span>{' '}
-              your first month, then £{premiumPlans.monthly.amount / 100}/month.
-              First-time Premium subscribers, cancel anytime.
-            </p>
-          </div>
-          <div className="premium-announcement-aside">
-            {offerEndsAt && <OfferCountdown endsAt={offerEndsAt} />}
-            <Link
-              href="/subscription#monthly-plan"
-              className="premium-announcement-link"
-            >
-              Claim {firstMonthPercentOff}% off{' '}
-              <ArrowUpRight size={16} aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
-      )}
       <section className="hero-stage">
         <div className="hero-banner">
           <Image
