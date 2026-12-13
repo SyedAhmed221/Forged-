@@ -5,6 +5,9 @@ import {
   Upload,
   SlidersHorizontal,
   Download,
+  Zap,
+  Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import { HeroComparison } from '../components/hero-comparison';
 import { DISCORD_INVITE_URL, DiscordIcon } from '../components/discord-icon';
@@ -14,32 +17,62 @@ export default function Home() {
   return (
     <div className="page landing">
       <section className="hero-stage">
-        <div className="hero-banner">
+        <div className="hero-backdrop" aria-hidden="true">
           <Image
             src="/branding/fq-banner.webp"
-            alt="Forge Quality chrome emblem"
+            alt=""
             width={1600}
             height={640}
-            sizes="(max-width: 960px) 100vw, 960px"
+            sizes="100vw"
             priority
           />
+          <div className="hero-backdrop-grid" />
+          <div className="hero-backdrop-scrim" />
         </div>
         <div className="hero-centered">
+          <div className="hero-badge">
+            <span className="hero-badge-dot" aria-hidden="true" />
+            4K · 120 FPS · ZERO FORCED RE-ENCODING
+          </div>
           <h1>You made it. Now make it upload-ready.</h1>
           <p>
             Optimize your MP4 or MOV exports for TikTok without losing
             sharpness. Private storage, no TikTok login needed.
           </p>
           <div className="hero-cta">
-            <Button asChild size="lg">
+            <Button asChild size="lg" className="hero-cta-primary">
               <Link href="/optimize">
                 Optimize a video <ArrowUpRight size={18} />
               </Link>
             </Button>
+            <Button
+              asChild
+              size="lg"
+              variant="secondary"
+              className="hero-cta-secondary"
+            >
+              <Link href="/packs">Explore Quality Packs</Link>
+            </Button>
           </div>
+          <ul className="hero-specs" aria-label="Key capabilities">
+            <li>
+              <Zap size={14} aria-hidden="true" />
+              Instant Forge Engine
+            </li>
+            <li>
+              <Lock size={14} aria-hidden="true" />
+              No TikTok login
+            </li>
+            <li>
+              <ShieldCheck size={14} aria-hidden="true" />
+              Private 24h cleanup
+            </li>
+          </ul>
         </div>
         <div className="hero-media">
-          <HeroComparison />
+          <div className="hero-media-frame">
+            <HeroComparison />
+          </div>
         </div>
       </section>
       <section className="workflow-section" id="workflow">
@@ -70,7 +103,7 @@ export default function Home() {
           ].map((step, index) => (
             <li key={step.title} className="workflow-step">
               <div className="workflow-step-head">
-                <span className="workflow-step-num">{index + 1}</span>
+                <span className="workflow-step-num">0{index + 1}</span>
                 <step.icon size={18} aria-hidden="true" />
               </div>
               <h3>{step.title}</h3>
