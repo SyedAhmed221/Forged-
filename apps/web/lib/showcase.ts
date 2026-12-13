@@ -7,6 +7,7 @@ export type ShowcaseClip = {
   badge: string;
   url: string;
   poster: string;
+  video: string;
 };
 
 export const showcaseClips: ShowcaseClip[] = [
@@ -19,6 +20,7 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: '1080p · 60 FPS',
     url: 'https://www.tiktok.com/@siidv2/video/7699524987396443406',
     poster: '/showcase/7699524987396443406.jpg',
+    video: '/showcase/7699524987396443406.mp4',
   },
   {
     id: '7716230281161674023',
@@ -29,6 +31,7 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: '30.1 Mbps',
     url: 'https://www.tiktok.com/@forgequality/video/7716230281161674023',
     poster: '/showcase/7716230281161674023.jpg',
+    video: '/showcase/7716230281161674023.mp4',
   },
   {
     id: '7700661366671052062',
@@ -39,6 +42,7 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: '1080p · 60 FPS',
     url: 'https://www.tiktok.com/@nexzoutv/video/7700661366671052062',
     poster: '/showcase/7700661366671052062.jpg',
+    video: '/showcase/7700661366671052062.mp4',
   },
   {
     id: '7702168305095822625',
@@ -49,6 +53,7 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: 'DLSS5 · 4K',
     url: 'https://www.tiktok.com/@forgequality/video/7702168305095822625',
     poster: '/showcase/7702168305095822625.jpg',
+    video: '/showcase/7702168305095822625.mp4',
   },
   {
     id: '7694706843603438870',
@@ -59,6 +64,7 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: 'DLSS5 · 4K',
     url: 'https://www.tiktok.com/@99errrr/video/7694706843603438870',
     poster: '/showcase/7694706843603438870.jpg',
+    video: '/showcase/7694706843603438870.mp4',
   },
   {
     id: '7716310843843005710',
@@ -69,6 +75,7 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: '30.3 Mbps',
     url: 'https://www.tiktok.com/@cash4killz/video/7716310843843005710',
     poster: '/showcase/7716310843843005710.jpg',
+    video: '/showcase/7716310843843005710.mp4',
   },
   {
     id: '7714873912483532046',
@@ -79,5 +86,6 @@ export const showcaseClips: ShowcaseClip[] = [
     badge: '30.0 Mbps',
     url: 'https://www.tiktok.com/@1gabewz/video/7714873912483532046',
     poster: '/showcase/7714873912483532046.jpg',
+    video: '/showcase/7714873912483532046.mp4',
   },
 ];
