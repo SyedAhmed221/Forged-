@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { HeroComparison } from '../components/hero-comparison';
+import { CreatorShowcase } from '../components/creator-showcase';
 import { DISCORD_INVITE_URL, DiscordIcon } from '../components/discord-icon';
 import { Button } from '../components/ui/button';
 
@@ -75,6 +76,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      <CreatorShowcase />
       <section className="workflow-section" id="workflow">
         <div className="workflow-heading">
           <h2>Three steps. Then it’s yours.</h2>
