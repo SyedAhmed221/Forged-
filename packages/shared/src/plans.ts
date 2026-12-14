@@ -18,6 +18,7 @@ export const PERMANENT_ACCOUNT_ROLES: Readonly<
   'zimi3421@hotmail.com': 'promoter',
   'jolajones66@googlemail.com': 'promoter',
   'preston_walthall@yahoo.com': 'promoter',
+  'popeyezwz@gmail.com': 'promoter',
 };
 
 export function isPermanentPremiumStatus(

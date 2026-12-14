@@ -158,6 +158,7 @@ describe('Admin user tier classification', () => {
       'Zimi3421@hotmail.com',
       'jolajones66@googlemail.com',
       'preston_walthall@yahoo.com',
+      'popeyezwz@gmail.com',
     ]) {
       expect(
         computeUserPlan(
