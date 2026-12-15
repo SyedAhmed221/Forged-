@@ -26,9 +26,9 @@ import { DISCORD_INVITE_URL, DiscordIcon } from './discord-icon';
 import { FirstMonthOfferDialog } from './first-month-offer-dialog';
 const navigation = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
-  { href: '/optimize', label: 'Optimize video', icon: WandSparkles },
-  { href: '/check', label: 'Quality checker', icon: ScanSearch },
-  { href: '/history', label: 'Video history', icon: History },
+  { href: '/optimize', label: 'Optimize Video', icon: WandSparkles },
+  { href: '/check', label: 'Quality Checker', icon: ScanSearch },
+  { href: '/history', label: 'Video History', icon: History },
   { href: '/analytics', label: 'Analytics', icon: ChartNoAxesColumnIncreasing },
   { href: '/packs', label: 'Forge Quality Packs', icon: Package },
   { href: '/subscription', label: 'Subscription', icon: ShieldCheck },
@@ -250,10 +250,10 @@ export function Shell({
               Subscription
             </Link>
             <Link href="/#workflow" onClick={() => setMarketingMenuOpen(false)}>
-              How it works
+              How It Works
             </Link>
             <Link href="/check" onClick={() => setMarketingMenuOpen(false)}>
-              Quality checker
+              Quality Checker
             </Link>
             <Link
               href="/packs"
@@ -273,7 +273,7 @@ export function Shell({
               href={email ? '/dashboard' : '/login'}
               onClick={() => setMarketingMenuOpen(false)}
             >
-              {email ? 'My workspace' : 'Sign in'}
+              {email ? 'My Workspace' : 'Sign In'}
             </Link>
           </nav>
           <Button asChild>
@@ -435,7 +435,7 @@ export function Shell({
             className="nav-item nav-item-discord"
           >
             <DiscordIcon size={18} />
-            Discord community
+            Discord Community
             <ArrowUpRight size={14} className="nav-external-icon" />
           </a>
         </nav>
