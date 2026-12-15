@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Package,
   Users,
+  ScanSearch,
 } from 'lucide-react';
 import { authClient } from '../lib/client';
 import { Button } from './ui/button';
@@ -26,6 +27,7 @@ import { FirstMonthOfferDialog } from './first-month-offer-dialog';
 const navigation = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/optimize', label: 'Optimize video', icon: WandSparkles },
+  { href: '/check', label: 'Quality checker', icon: ScanSearch },
   { href: '/history', label: 'Video history', icon: History },
   { href: '/analytics', label: 'Analytics', icon: ChartNoAxesColumnIncreasing },
   { href: '/packs', label: 'Forge Quality Packs', icon: Package },
@@ -249,6 +251,9 @@ export function Shell({
             </Link>
             <Link href="/#workflow" onClick={() => setMarketingMenuOpen(false)}>
               How it works
+            </Link>
+            <Link href="/check" onClick={() => setMarketingMenuOpen(false)}>
+              Quality checker
             </Link>
             <Link
               href="/packs"

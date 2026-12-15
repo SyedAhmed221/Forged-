@@ -8,6 +8,7 @@ import {
   Zap,
   Lock,
   ShieldCheck,
+  ScanSearch,
 } from 'lucide-react';
 import { HeroComparison } from '../components/hero-comparison';
 import { CreatorShowcase } from '../components/creator-showcase';
@@ -113,6 +114,31 @@ export default function Home() {
             </li>
           ))}
         </ol>
+      </section>
+      <section
+        className="checker-cta"
+        aria-label="Free browser pre-upload quality checker"
+      >
+        <div className="checker-cta-copy">
+          <span className="checker-cta-kicker">
+            <ScanSearch size={13} aria-hidden="true" />
+            FREE BROWSER TOOL · NO LOGIN
+          </span>
+          <h2>Check your export before you upload.</h2>
+          <p>
+            Inspect resolution, VFR, codec, bitrate, audio, and faststart in
+            milliseconds. Runs 100% in your browser — your video never leaves
+            your device.
+          </p>
+        </div>
+        <div className="checker-cta-actions">
+          <Button asChild size="lg" variant="secondary">
+            <Link href="/check">
+              Run free quality check
+              <ArrowUpRight size={17} />
+            </Link>
+          </Button>
+        </div>
       </section>
       <section
         className="community-cta"
