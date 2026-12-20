@@ -256,9 +256,11 @@ export function Studio({
     setInstantResult(undefined);
     setInstantUrl('');
     setError('');
+    let shouldFallback = false;
     try {
       const prepared = await prepareMp4(file);
       if (!prepared) {
+        shouldFallback = true;
         setPatchFallback(true);
         return;
       }
@@ -282,6 +284,7 @@ export function Studio({
         signal: AbortSignal.timeout(15000),
       });
       if (result.fallback) {
+        shouldFallback = true;
         setPatchFallback(true);
         return;
       }
@@ -306,6 +309,9 @@ export function Studio({
       );
     } finally {
       setInstantBusy(false);
+    }
+    if (shouldFallback) {
+      void upload();
     }
   }
   async function upload() {
@@ -985,7 +991,9 @@ export function Studio({
                     <>
                       {patchFallback && !error && (
                         <span role="status">
-                          Forge Engine couldn?t patch this video.
+                          {busy
+                            ? 'Using server patching for this file format…'
+                            : 'Forge Engine couldn’t patch this video directly.'}
                         </span>
                       )}
                       {useNormalPatch ? (
