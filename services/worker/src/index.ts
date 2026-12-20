@@ -12,8 +12,13 @@ import {
   toFile,
   remove,
 } from '../../../packages/shared/src/storage';
-import { TikQuick, type ProviderTimings } from './providers/tikquick';
-import { inspectMedia, compressToLimit } from './media';
+import {
+  TikQuick,
+  extractFaststartPrefix,
+  MAX_INSTANT_PATCH_BYTES,
+  type ProviderTimings,
+} from './providers/tikquick';
+import { inspectMedia, compressToLimit, remuxFaststartMp4 } from './media';
 import { limitsFor } from '../../../packages/shared/src/plans';
 import { inspectProviderMedia } from './provider-media';
 import {
@@ -243,10 +248,71 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
       localEncodeMs = Date.now() - localEncodeStartedAt;
     }
     const providerStartedAt = Date.now();
-    const response =
-      job.use_encoder && !oversized
-        ? await provider.encoded(source, hooks, job.patch_method || 'orion')
-        : await provider.standard(source, hooks, job.patch_method || 'orion');
+    let remuxMs = 0;
+    let usedInstantPatch = false;
+    let response: Response;
+    if (job.use_encoder && !oversized) {
+      response = await provider.encoded(
+        source,
+        hooks,
+        job.patch_method || 'orion',
+      );
+    } else {
+      let patchSource = source;
+      if (source.size <= MAX_INSTANT_PATCH_BYTES) {
+        const alreadyFaststart = await extractFaststartPrefix(
+          source.path,
+          source.size,
+        );
+        if (!alreadyFaststart) {
+          const remuxStartedAt = Date.now();
+          const remuxedPath = join(dir, 'faststart.mp4');
+          try {
+            const remuxedSize = await remuxFaststartMp4(
+              source.path,
+              remuxedPath,
+              signal,
+            );
+            remuxMs = Date.now() - remuxStartedAt;
+            if (remuxedSize <= MAX_INSTANT_PATCH_BYTES) {
+              patchSource = {
+                path: remuxedPath,
+                filename: `${source.filename.replace(/\.[^.]+$/, '')}.mp4`,
+                size: remuxedSize,
+              };
+            }
+          } catch (remuxErr) {
+            signal.throwIfAborted();
+            remuxMs = Date.now() - remuxStartedAt;
+            console.warn(
+              JSON.stringify({
+                event: 'remux_faststart_skipped',
+                job_id: job.id,
+                detail:
+                  remuxErr instanceof Error
+                    ? remuxErr.message.slice(0, 200)
+                    : String(remuxErr).slice(0, 200),
+              }),
+            );
+          }
+        }
+      }
+      const patched = await provider.instantPatch(
+        patchSource,
+        hooks,
+        job.patch_method || 'orion',
+      );
+      if (patched) {
+        usedInstantPatch = true;
+        response = patched;
+      } else {
+        response = await provider.standard(
+          source,
+          hooks,
+          job.patch_method || 'orion',
+        );
+      }
+    }
     const providerMs = Date.now() - providerStartedAt;
     const receiveStartedAt = Date.now();
     const outputPath = join(dir, 'output.mp4');
@@ -314,6 +380,8 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
           ...(encoderServer ? { encoder_server: encoderServer } : {}),
           ...providerTimings,
           oversized,
+          used_instant_patch: usedInstantPatch,
+          remux_ms: remuxMs,
           input_bytes: Number(job.input_size_bytes),
           output_bytes: bytes,
           download_ms: downloadMs,

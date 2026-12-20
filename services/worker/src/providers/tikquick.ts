@@ -1,7 +1,139 @@
+import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { AppError, byteRanges, ENCODER_MAX_BYTES } from '@tikquick/shared';
+
+export const MAX_INSTANT_PATCH_BYTES = 400 * 1024 * 1024;
+export const MAX_INSTANT_PATCH_PREFIX_BYTES = 64 * 1024 * 1024;
+
+type TopLevelBox = {
+  type: string;
+  start: number;
+  data: number;
+  size: number;
+  end: number;
+};
+
+export type FaststartPrefix = {
+  prefix: Buffer<ArrayBuffer>;
+  payloadStart: number;
+  payloadSize: number;
+  fileSize: number;
+};
+
+export async function extractFaststartPrefix(
+  filePath: string,
+  fileSize: number,
+): Promise<FaststartPrefix | undefined> {
+  if (
+    !Number.isSafeInteger(fileSize) ||
+    fileSize <= 16 ||
+    fileSize > MAX_INSTANT_PATCH_BYTES
+  )
+    return undefined;
+  const fh = await open(filePath, 'r');
+  try {
+    const header = Buffer.alloc(16);
+    const boxes: TopLevelBox[] = [];
+    let pos = 0;
+    while (pos < fileSize) {
+      if (boxes.length >= 512 || fileSize - pos < 8) return undefined;
+      const toRead = Math.min(16, fileSize - pos);
+      const { bytesRead } = await fh.read(header, 0, toRead, pos);
+      if (bytesRead < 8) return undefined;
+      const size32 = header.readUInt32BE(0);
+      const type = header.subarray(4, 8).toString('ascii');
+      let boxHeader = 8;
+      let size: number;
+      if (size32 === 1) {
+        if (bytesRead < 16) return undefined;
+        boxHeader = 16;
+        size = Number(header.readBigUInt64BE(8));
+      } else if (size32 === 0) {
+        size = fileSize - pos;
+      } else {
+        size = size32;
+      }
+      if (
+        !Number.isSafeInteger(size) ||
+        size < boxHeader ||
+        pos + size > fileSize
+      )
+        return undefined;
+      boxes.push({
+        type,
+        start: pos,
+        data: pos + boxHeader,
+        size,
+        end: pos + size,
+      });
+      pos += size;
+    }
+    if (boxes[0]?.type !== 'ftyp') return undefined;
+    if (boxes.some((b) => ['moof', 'mfra', 'sidx'].includes(b.type)))
+      return undefined;
+    const moovs = boxes.filter((b) => b.type === 'moov');
+    const mdats = boxes.filter((b) => b.type === 'mdat');
+    if (moovs.length !== 1 || mdats.length !== 1) return undefined;
+    const moov = moovs[0];
+    const mdat = mdats[0];
+    if (moov.end > mdat.start || mdat.end !== fileSize) return undefined;
+    if (
+      moov.size > MAX_INSTANT_PATCH_PREFIX_BYTES ||
+      mdat.data > MAX_INSTANT_PATCH_PREFIX_BYTES ||
+      mdat.data >= fileSize
+    )
+      return undefined;
+
+    const prefix = Buffer.alloc(mdat.data);
+    let offset = 0;
+    while (offset < mdat.data) {
+      const { bytesRead } = await fh.read(
+        prefix,
+        offset,
+        mdat.data - offset,
+        offset,
+      );
+      if (!bytesRead) return undefined;
+      offset += bytesRead;
+    }
+
+    // Reject fragmented MP4s that contain an mvex box inside moov.
+    let childPos = moov.data;
+    let childCount = 0;
+    while (childPos < moov.end) {
+      if (childCount++ >= 512 || moov.end - childPos < 8) return undefined;
+      const childSize32 = prefix.readUInt32BE(childPos);
+      const childType = prefix.subarray(childPos + 4, childPos + 8).toString('ascii');
+      const childHeader = childSize32 === 1 ? 16 : 8;
+      const childSize =
+        childSize32 === 1
+          ? childPos + 16 <= moov.end
+            ? Number(prefix.readBigUInt64BE(childPos + 8))
+            : -1
+          : childSize32;
+      if (
+        !Number.isSafeInteger(childSize) ||
+        childSize < childHeader ||
+        childPos + childSize > moov.end
+      )
+        return undefined;
+      if (childType === 'mvex') return undefined;
+      childPos += childSize;
+    }
+
+    return {
+      prefix,
+      payloadStart: mdat.data,
+      payloadSize: fileSize - mdat.data,
+      fileSize,
+    };
+  } finally {
+    await fh.close();
+  }
+}
 
 const hosts = {
   passport: ['tikquick.online', 'api.tikqcapi.site'],
@@ -90,6 +222,7 @@ export type ProviderTimings = {
   encoder_init_ms?: number;
   encoder_upload_ms?: number;
   encoder_render_ms?: number;
+  instant_patch_ms?: number;
   ps_init_ms?: number;
   ps_upload_ms?: number;
   ps_complete_wait_ms?: number;
@@ -444,8 +577,19 @@ export class TikQuick {
           }
         }),
       );
-      const failure = results.find((r) => r.status === 'rejected');
-      if (failure?.status === 'rejected') throw failure.reason;
+      const failures = results.filter(
+        (r): r is PromiseRejectedResult => r.status === 'rejected',
+      );
+      if (failures.length) {
+        const primary =
+          failures.find((r) => r.reason instanceof ProviderError) ??
+          failures.find(
+            (r) =>
+              !(r.reason instanceof Error && r.reason.name === 'AbortError'),
+          ) ??
+          failures[0];
+        throw primary.reason;
+      }
       await progress;
     } finally {
       await progress.catch(() => {});
@@ -482,6 +626,117 @@ export class TikQuick {
     }
     await h.progress({ stage: 'receiving' });
     return response;
+  }
+  async instantPatch(
+    source: Source,
+    h: Hooks,
+    method: 'orion' | 'luna' = 'orion',
+  ): Promise<Response | null> {
+    const layout = await extractFaststartPrefix(source.path, source.size);
+    if (!layout) return null;
+    const timings: ProviderTimings = {};
+    const patchStartedAt = Date.now();
+    await h.progress({ stage: 'patching' });
+    const patchSchema = z.object({
+      patched_prefix_b64: z.string().min(1),
+      patched_prefix_size: z.number().int().positive(),
+      client_prefix_size: z.number().int().positive(),
+      ghost_sample_hex: z.string().regex(/^(?:[0-9a-f]{2})*$/i),
+      ghost_offset: z.number().int().nonnegative(),
+      final_size: z.number().int().positive(),
+    });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const token = parseOTU(
+        await this.json(
+          this.passport,
+          '/passport/api/thirdparty/genotu',
+          { key: this.config.key },
+          { method: 'GET' },
+          h,
+        ),
+      );
+      const url = new URL('/api/v2/patch', this.ps);
+      url.searchParams.set('auth_userid', token.user_id);
+      url.searchParams.set('auth_token', token.token);
+      url.searchParams.set('selectmethod', method);
+      let res: Response;
+      try {
+        res = await this.fetcher(url, {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Original-File-Size': String(source.size),
+          },
+          body: layout.prefix,
+          signal: AbortSignal.any([h.signal, AbortSignal.timeout(60000)]),
+        });
+      } catch {
+        h.signal.throwIfAborted();
+        if (attempt === 1) continue;
+        throw new ProviderError('PROVIDER_CONNECTION', true);
+      }
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        if ([400, 413, 422, 501].includes(res.status)) return null;
+        if (attempt === 1 && [401, 403, 503].includes(res.status)) continue;
+        throw new ProviderError(
+          `PROVIDER_HTTP_${res.status}`,
+          res.status === 408 || res.status === 429 || res.status >= 500,
+        );
+      }
+      let bodyJson: unknown;
+      try {
+        bodyJson = JSON.parse(await res.text());
+      } catch {
+        return null;
+      }
+      const parsed = patchSchema.safeParse(bodyJson);
+      if (!parsed.success) return null;
+      const patch = parsed.data;
+      const header = Buffer.from(patch.patched_prefix_b64, 'base64');
+      const ghost = Buffer.from(patch.ghost_sample_hex, 'hex');
+      if (
+        patch.client_prefix_size !== layout.prefix.length ||
+        header.length !== patch.patched_prefix_size ||
+        patch.ghost_offset !== header.length + layout.payloadSize ||
+        patch.final_size !== patch.ghost_offset + ghost.length
+      )
+        return null;
+
+      timings.instant_patch_ms = Date.now() - patchStartedAt;
+      h.onTimings?.(timings);
+      await h.progress({ stage: 'receiving' });
+
+      const stream = Readable.toWeb(
+        Readable.from(
+          (async function* () {
+            yield header;
+            const payloadStream = createReadStream(source.path, {
+              start: layout.payloadStart,
+              highWaterMark: 1024 * 1024,
+            });
+            try {
+              for await (const chunk of payloadStream) {
+                h.signal.throwIfAborted();
+                yield chunk as Buffer;
+              }
+            } finally {
+              payloadStream.destroy();
+            }
+            if (ghost.length) yield ghost;
+          })(),
+        ),
+      ) as ReadableStream<Uint8Array>;
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'content-type': 'video/mp4',
+          'content-length': String(patch.final_size),
+        },
+      });
+    }
+    return null;
   }
   async standard(source: Source, h: Hooks, method: 'orion' | 'luna' = 'orion') {
     const timings: ProviderTimings = {};

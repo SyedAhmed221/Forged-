@@ -165,6 +165,38 @@ function runFfmpegCompress(
   });
 }
 
+export async function remuxFaststartMp4(
+  source: string,
+  output: string,
+  signal: AbortSignal,
+): Promise<number> {
+  await exec(
+    process.env.FFMPEG_PATH || 'ffmpeg',
+    [
+      '-y',
+      '-v',
+      'error',
+      '-protocol_whitelist',
+      'file,pipe',
+      '-i',
+      source,
+      '-map',
+      '0:v:0',
+      '-map',
+      '0:a:0?',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      '-f',
+      'mp4',
+      output,
+    ],
+    { signal, timeout: 5 * 60 * 1000, maxBuffer: 1024 * 1024 },
+  );
+  return (await stat(output)).size;
+}
+
 export async function compressToLimit(
   source: string,
   output: string,
