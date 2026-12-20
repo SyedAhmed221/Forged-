@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type Job, formatBytes, stages } from '@tikquick/shared';
 import { api, authClient } from '../lib/client';
+import { DiscordRoleSync } from './discord-role-sync';
 import { MarketingPreference } from './marketing-preference';
 import { Button } from './ui/button';
 type Usage = {
@@ -653,6 +654,7 @@ export function Settings() {
         </div>
         <MarketingPreference />
       </section>
+      <DiscordRoleSync />
       <section className="panel settings-section">
         <h2>Privacy & storage</h2>
         <div className="setting-row">

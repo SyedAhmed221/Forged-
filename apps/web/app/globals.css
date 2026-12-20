@@ -1799,6 +1799,100 @@ td {
   margin-top: 8px;
   max-width: 550px;
 }
+.discord-sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.discord-sync-head h2 {
+  margin-bottom: 0;
+}
+.discord-pill-active {
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.35);
+  background: rgba(22, 163, 74, 0.14);
+}
+.discord-pill-ready {
+  color: #bae6fd;
+  border-color: rgba(125, 211, 252, 0.35);
+  background: rgba(14, 165, 233, 0.12);
+}
+.discord-pill-warn {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+}
+.discord-pill-muted {
+  color: #a1a1aa;
+}
+.discord-handle {
+  color: #ffffff;
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 13px;
+}
+.discord-sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.discord-code-box {
+  margin-top: 14px;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.discord-code-header strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.discord-code-header p {
+  font-size: 13.5px;
+  margin-top: 6px;
+  color: #a1a1aa;
+  line-height: 1.5;
+}
+.discord-code-header a {
+  color: #e4e4e7;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.discord-code-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.discord-code-value {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.55);
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  user-select: all;
+}
+.discord-code-hint {
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: #9ca3af;
+}
+.discord-sync-note {
+  margin-top: 14px;
+  font-size: 13.5px;
+  color: #a1a1aa;
+}
+.discord-sync-note a {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .danger-section {
   border-color: #4a3038;
 }
