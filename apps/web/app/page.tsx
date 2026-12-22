@@ -55,6 +55,22 @@ export default function Home() {
             >
               <Link href="/packs">Explore Quality Packs</Link>
             </Button>
+            <Button
+              asChild
+              size="lg"
+              variant="secondary"
+              className="hero-cta-discord"
+            >
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <DiscordIcon size={17} />
+                Join Discord
+                <ArrowUpRight size={15} />
+              </a>
+            </Button>
           </div>
           <ul className="hero-specs" aria-label="Key capabilities">
             <li>
@@ -137,31 +153,6 @@ export default function Home() {
               Run free quality check
               <ArrowUpRight size={17} />
             </Link>
-          </Button>
-        </div>
-      </section>
-      <section
-        className="community-cta"
-        aria-label="Join the Forge Quality Discord"
-      >
-        <div className="community-cta-copy">
-          <h2>Join the Forge Quality Discord.</h2>
-          <p>
-            Get export tips, creator results, pack support, and early updates
-            straight from the community.
-          </p>
-        </div>
-        <div className="community-cta-actions">
-          <Button asChild size="lg" className="button-discord">
-            <a
-              href={DISCORD_INVITE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <DiscordIcon size={19} />
-              Join Discord
-              <ArrowUpRight size={17} />
-            </a>
           </Button>
         </div>
       </section>
