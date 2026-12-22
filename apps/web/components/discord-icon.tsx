@@ -1,4 +1,4 @@
-export const DISCORD_INVITE_URL = 'https://discord.gg/jjeQjfkGy';
+export const DISCORD_INVITE_URL = 'https://discord.gg/VAkk499Hg3';
 export const DISCORD_TICKETS_URL =
   'https://discord.com/channels/1522955829928788018/1559711335363772526';
 
