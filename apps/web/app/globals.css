@@ -3778,9 +3778,9 @@ input[type='range'] {
     #050608;
 }
 .marketing-header {
-  max-width: 1200px;
-  padding: 20px 32px;
-  gap: 28px;
+  max-width: 1380px;
+  padding: 20px 36px;
+  gap: 32px;
   border-bottom: 0;
   background: transparent;
 }
@@ -3799,15 +3799,16 @@ input[type='range'] {
 .marketing-header nav {
   display: flex;
   align-items: center;
-  gap: 26px;
-  margin-left: auto;
-  font-size: 17px;
+  gap: 24px;
+  margin: 0 auto;
+  font-size: 15.5px;
   font-weight: 500;
 }
 .marketing-header nav a {
   position: relative;
   min-height: 36px;
   padding: 0 2px;
+  white-space: nowrap;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -4681,14 +4682,14 @@ input[type='range'] {
 .marketing-menu-toggle {
   display: none;
 }
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   .marketing-header {
-    padding: 18px 22px;
-    gap: 18px;
+    padding: 18px 24px;
+    gap: 20px;
   }
   .marketing-header nav {
     gap: 16px;
-    font-size: 15.5px;
+    font-size: 14.5px;
   }
   .marketing-header > .button {
     min-height: 38px;
