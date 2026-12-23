@@ -446,12 +446,29 @@ export function parseFfmpegFrameCount(output: string): number | undefined {
   return frames;
 }
 
+export type DecodeMediaOptions = {
+  keyFramesOnly?: boolean;
+  seekFromEndSeconds?: number;
+};
+
 export async function decodeMedia(
   path: string,
   metadata: MediaMetadata,
   signal: AbortSignal,
   providerHeader = false,
+  options: DecodeMediaOptions = {},
 ): Promise<number | undefined> {
+  const inputFlags: string[] = ['-skip_loop_filter', 'all'];
+  if (options.keyFramesOnly) {
+    inputFlags.push('-skip_frame', 'nokey');
+  }
+  if (
+    options.seekFromEndSeconds !== undefined &&
+    Number.isFinite(options.seekFromEndSeconds) &&
+    options.seekFromEndSeconds > 0
+  ) {
+    inputFlags.push('-sseof', `-${options.seekFromEndSeconds}`);
+  }
   const decode = (audioFilters: string[] = []) =>
     exec(
       process.env.FFMPEG_PATH || 'ffmpeg',
@@ -462,8 +479,7 @@ export async function decodeMedia(
         '-nostats',
         '-protocol_whitelist',
         'file,pipe',
-        '-skip_loop_filter',
-        'all',
+        ...inputFlags,
         '-i',
         path,
         '-map',

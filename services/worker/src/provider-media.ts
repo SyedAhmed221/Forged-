@@ -3,10 +3,12 @@ import { open, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { AppError } from '@tikquick/shared';
 import { z } from 'zod';
-import { decodeMedia, inspectMedia } from './media';
+import { decodeMedia, inspectMedia, parseFfmpegFrameCount } from './media';
 
 const exec = promisify(execFile);
 const padding = Buffer.from('0000000400000000', 'hex');
+const FAST_VERIFY_MIN_DURATION_SECONDS = 2;
+const FAST_VERIFY_MIN_FRAMES = 120;
 
 export function decodedFrameCount(value: unknown) {
   // Grouped files repeat streams in stream_groups. Count the top-level stream.
@@ -24,6 +26,8 @@ export function decodedFrameCount(value: unknown) {
 // Recognize only that exact pattern; arbitrary decode errors still fail closed.
 export function paddingSuffix(packets: string) {
   let real = 0;
+  let keyFrames = 0;
+  let sawFlags = false;
   let count = 0;
   let position: number | undefined;
   for (const rawLine of packets.trim().split(/\r?\n/)) {
@@ -46,10 +50,19 @@ export function paddingSuffix(packets: string) {
     } else {
       if (count) return;
       real++;
+      if (typeof fields.flags === 'string') {
+        sawFlags = true;
+        if (fields.flags.startsWith('K')) keyFrames++;
+      }
     }
   }
   return real && count && position !== undefined
-    ? { real, count, position }
+    ? {
+        real,
+        count,
+        position,
+        ...(sawFlags ? { keyFrames } : {}),
+      }
     : undefined;
 }
 
@@ -58,7 +71,8 @@ export function paddingSuffix(packets: string) {
 // right after the final real video frame. Validate every real frame before
 // that boundary strictly; any mid-stream corruption still fails closed.
 export function extradataPatchSuffix(packets: string) {
-  const parsed: { size: number; newExtradata: boolean }[] = [];
+  const parsed: { size: number; newExtradata: boolean; isKey: boolean }[] = [];
+  let sawFlags = false;
   for (const rawLine of packets.trim().split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -72,9 +86,12 @@ export function extradataPatchSuffix(packets: string) {
     const fields = Object.fromEntries(parts.map((v) => v.split('=')));
     const size = Number(fields.size);
     if (!Number.isSafeInteger(size) || size <= 0) return;
+    const hasFlags = typeof fields.flags === 'string';
+    if (hasFlags) sawFlags = true;
     parsed.push({
       size,
       newExtradata: parts.includes('side_data_type=New Extradata'),
+      isKey: hasFlags && fields.flags.startsWith('K'),
     });
   }
   const firstExtra = parsed.findIndex((p) => p.newExtradata);
@@ -84,7 +101,76 @@ export function extradataPatchSuffix(packets: string) {
   for (let i = firstExtra; i < parsed.length; i++) {
     if (parsed[i].size > 1024) return;
   }
-  return { real: firstExtra, count };
+  let keyFrames = 0;
+  if (sawFlags) {
+    for (let i = 0; i < firstExtra; i++) {
+      if (parsed[i].isKey) keyFrames++;
+    }
+  }
+  return {
+    real: firstExtra,
+    count,
+    ...(sawFlags ? { keyFrames } : {}),
+  };
+}
+
+async function verifyDecodedStream(
+  path: string,
+  metadata: Awaited<ReturnType<typeof inspectMedia>>,
+  signal: AbortSignal,
+  options: {
+    expectedRealFrames?: number;
+    expectedKeyFrames?: number;
+    forceFullDecode?: boolean;
+  } = {},
+) {
+  const useFastDecode =
+    !options.forceFullDecode &&
+    metadata.duration > FAST_VERIFY_MIN_DURATION_SECONDS &&
+    (options.expectedRealFrames === undefined ||
+      options.expectedRealFrames > FAST_VERIFY_MIN_FRAMES);
+
+  if (!useFastDecode) {
+    const decodedFrames = await decodeMedia(path, metadata, signal, true);
+    if (
+      options.expectedRealFrames !== undefined &&
+      decodedFrames !== options.expectedRealFrames
+    ) {
+      throw new AppError(
+        'INVALID_MEDIA',
+        'Media validation failed. The file must contain a playable video.',
+      );
+    }
+    return;
+  }
+
+  // Pass 1: Decode every video keyframe across the full duration, validate
+  // every video packet's NAL framing (-xerror), and fully decode all audio.
+  const decodedKeyFrames = await decodeMedia(path, metadata, signal, true, {
+    keyFramesOnly: true,
+  });
+  if (!decodedKeyFrames || decodedKeyFrames < 1) {
+    throw new AppError(
+      'INVALID_MEDIA',
+      'Media validation failed. The file must contain a playable video.',
+    );
+  }
+  if (
+    options.expectedKeyFrames !== undefined &&
+    options.expectedKeyFrames >= 2 &&
+    decodedKeyFrames < Math.max(1, Math.floor(options.expectedKeyFrames * 0.9))
+  ) {
+    throw new AppError(
+      'INVALID_MEDIA',
+      'Media validation failed. The file must contain a playable video.',
+    );
+  }
+
+  // Pass 2: Full I/P/B decode of the final second right up to EOF / patch
+  // boundary so any trailing bitstream corruption fails closed.
+  await decodeMedia(path, metadata, signal, true, {
+    seekFromEndSeconds: 1,
+  });
 }
 
 async function validateStrippedCopy(
@@ -93,19 +179,24 @@ async function validateStrippedCopy(
   bsfFilter: string,
   expectedRealFrames: number,
   paddingSamples: number,
+  expectedKeyFrames: number | undefined,
   signal: AbortSignal,
 ) {
   const validationPath = `${path}.validation.mp4`;
   try {
     // Stream copy into a disposable validation file. The downloadable provider
     // artifact is never rewritten, remuxed, or re-encoded.
+    let copiedFrames: number | undefined;
     try {
-      await exec(
+      const stripResult = await exec(
         process.env.FFMPEG_PATH || 'ffmpeg',
         [
           '-v',
           'error',
           '-y',
+          '-nostats',
+          '-progress',
+          'pipe:1',
           '-protocol_whitelist',
           'file,pipe',
           '-i',
@@ -120,10 +211,17 @@ async function validateStrippedCopy(
           bsfFilter,
           validationPath,
         ],
-        { signal, timeout: 15 * 60 * 1000, maxBuffer: 1024 * 1024 },
+        { signal, timeout: 15 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 },
       );
+      copiedFrames = parseFfmpegFrameCount(stripResult.stdout);
     } catch {
       signal.throwIfAborted();
+      throw new AppError(
+        'INVALID_MEDIA',
+        'Media validation failed. The file must contain a playable video.',
+      );
+    }
+    if (copiedFrames !== expectedRealFrames) {
       throw new AppError(
         'INVALID_MEDIA',
         'Media validation failed. The file must contain a playable video.',
@@ -135,18 +233,10 @@ async function validateStrippedCopy(
       false,
       true,
     );
-    const decodedFrames = await decodeMedia(
-      validationPath,
-      validationMetadata,
-      signal,
-      true,
-    );
-    if (decodedFrames !== expectedRealFrames) {
-      throw new AppError(
-        'INVALID_MEDIA',
-        'Media validation failed. The file must contain a playable video.',
-      );
-    }
+    await verifyDecodedStream(validationPath, validationMetadata, signal, {
+      expectedRealFrames,
+      expectedKeyFrames,
+    });
     return {
       ...metadata,
       validation: 'tikquick_content' as const,
@@ -159,6 +249,7 @@ async function validateStrippedCopy(
 
 export async function inspectProviderMedia(path: string, signal: AbortSignal) {
   const metadata = await inspectMedia(path, signal, false, true);
+  let forceFullDecode = false;
   if (
     metadata.streams.find((s) => s.codec_type === 'video')?.codec_name ===
     'h264'
@@ -176,7 +267,7 @@ export async function inspectProviderMedia(path: string, signal: AbortSignal) {
           'v:0',
           '-show_packets',
           '-show_entries',
-          'packet=size,pos:packet_side_data=side_data_type',
+          'packet=size,pos,flags:packet_side_data=side_data_type',
           '-of',
           'compact=p=0',
           path,
@@ -205,9 +296,11 @@ export async function inspectProviderMedia(path: string, signal: AbortSignal) {
           'noise=drop=eq(size\\,8)',
           suffix.real,
           suffix.count,
+          suffix.keyFrames,
           signal,
         );
       }
+      forceFullDecode = true;
     }
     const extradataSuffix = packetTable
       ? extradataPatchSuffix(packetTable)
@@ -219,10 +312,11 @@ export async function inspectProviderMedia(path: string, signal: AbortSignal) {
         `noise=drop=gte(n\\,${extradataSuffix.real})`,
         extradataSuffix.real,
         extradataSuffix.count,
+        extradataSuffix.keyFrames,
         signal,
       );
     }
   }
-  await decodeMedia(path, metadata, signal, true);
+  await verifyDecodedStream(path, metadata, signal, { forceFullDecode });
   return metadata;
 }
