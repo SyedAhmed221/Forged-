@@ -1012,9 +1012,9 @@ export function Studio({
                             ? 'Verifying upload…'
                             : busy
                               ? 'Uploading…'
-                              : instantPatchEnabled
+                              : patchFallback
                                 ? 'Patch normally'
-                                : 'Optimize video'}
+                                : 'Patch with Forge Engine'}
                         </Button>
                       ) : (
                         <Button
