@@ -34,6 +34,7 @@ export interface VideoSpecs {
   majorBrand: string | null;
   faststart: boolean | null;
   fragmented: boolean;
+  alreadyPatched: boolean;
   width: number | null;
   height: number | null;
   encodedWidth: number | null;
@@ -99,6 +100,7 @@ interface ParsedBoxMetadata {
   majorBrand: string | null;
   faststart: boolean | null;
   fragmented: boolean;
+  alreadyPatched: boolean;
   encodedWidth: number | null;
   encodedHeight: number | null;
   rotation: 0 | 90 | 180 | 270;
@@ -116,6 +118,9 @@ const MAX_TOP_LEVEL_BOXES = 512;
 const MAX_CHILD_BOXES = 2048;
 const MAX_MOOV_BYTES = 32 * 1024 * 1024;
 const MAX_FTYP_BYTES = 4096;
+const MAX_UDTA_SCAN_BYTES = 64 * 1024;
+const PATCHED_METADATA_PATTERN =
+  /tikquick\s+quality\s+method|tikquick\.online|forge\s+quality/i;
 
 const STANDARD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 const HIGH_STANDARD_FPS = [119.88, 120];
@@ -533,6 +538,87 @@ function analyzeStts(
   };
 }
 
+function readLatin1Snippet(
+  view: DataView,
+  start: number,
+  end: number,
+  maxBytes = MAX_UDTA_SCAN_BYTES,
+): string {
+  const len = Math.min(Math.max(0, end - start), maxBytes);
+  if (len === 0) return '';
+  const bytes = new Uint8Array(view.buffer, view.byteOffset + start, len);
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 4096) {
+    out += String.fromCharCode(...bytes.subarray(i, i + 4096));
+  }
+  return out;
+}
+
+function hasPatchedUdtaSignature(view: DataView, boxes: Box[]): boolean {
+  for (const box of boxes) {
+    if (box.type !== 'udta') continue;
+    const text = readLatin1Snippet(view, box.data, box.end);
+    if (PATCHED_METADATA_PATTERN.test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasTrailingExtradataPatchStructure(
+  view: DataView,
+  stblBoxes: Box[],
+): boolean {
+  const stsd = findBox(stblBoxes, 'stsd');
+  const stsc = findBox(stblBoxes, 'stsc');
+  const stsz = findBox(stblBoxes, 'stsz');
+  if (!stsd || !stsc || !stsz) return false;
+  if (
+    stsd.end - stsd.data < 8 ||
+    stsc.end - stsc.data < 20 ||
+    stsz.end - stsz.data < 12
+  ) {
+    return false;
+  }
+
+  const stsdEntries = readChildren(view, stsd.data + 8, stsd.end);
+  if (stsdEntries.length < 2) return false;
+  const firstCodec = stsdEntries[0]?.type.trim().toLowerCase();
+  const secondCodec = stsdEntries[1]?.type.trim().toLowerCase();
+  const isVideoPatchCodec =
+    firstCodec === 'avc1' ||
+    firstCodec === 'avc3' ||
+    firstCodec === 'hvc1' ||
+    firstCodec === 'hev1';
+  if (!isVideoPatchCodec || firstCodec !== secondCodec) return false;
+
+  const declaredStsc = view.getUint32(stsc.data + 4);
+  const maxStsc = Math.floor((stsc.end - (stsc.data + 8)) / 12);
+  const stscCount = Math.min(declaredStsc, maxStsc);
+  if (stscCount < 2) return false;
+
+  const firstSdi = view.getUint32(stsc.data + 8 + 8);
+  const lastOffset = stsc.data + 8 + (stscCount - 1) * 12;
+  const lastSpc = view.getUint32(lastOffset + 4);
+  const lastSdi = view.getUint32(lastOffset + 8);
+  if (firstSdi !== 1 || lastSdi < 2 || lastSpc < 1 || lastSpc > 8) {
+    return false;
+  }
+
+  const constantSize = view.getUint32(stsz.data + 4);
+  const sampleCount = view.getUint32(stsz.data + 8);
+  if (constantSize !== 0 || sampleCount < 10) return false;
+  const availableSizes = Math.floor((stsz.end - (stsz.data + 12)) / 4);
+  if (availableSizes < sampleCount) return false;
+
+  const tailCheck = Math.min(lastSpc, 4);
+  for (let i = sampleCount - tailCheck; i < sampleCount; i++) {
+    const sampleBytes = view.getUint32(stsz.data + 12 + i * 4);
+    if (sampleBytes === 0 || sampleBytes > 256) return false;
+  }
+  return true;
+}
+
 function parseMoov(
   view: DataView,
   moov: Box,
@@ -545,6 +631,7 @@ function parseMoov(
   const mvhd = findBox(movieBoxes, 'mvhd');
   const mvhdDuration = mvhd ? parseMvhdDuration(view, mvhd) : null;
 
+  let alreadyPatched = hasPatchedUdtaSignature(view, movieBoxes);
   let encodedWidth: number | null = null;
   let encodedHeight: number | null = null;
   let rotation: 0 | 90 | 180 | 270 = 0;
@@ -559,6 +646,9 @@ function parseMoov(
 
   for (const track of movieBoxes.filter((b) => b.type === 'trak')) {
     const trackBoxes = readChildren(view, track.data, track.end);
+    if (!alreadyPatched && hasPatchedUdtaSignature(view, trackBoxes)) {
+      alreadyPatched = true;
+    }
     const mdia = findBox(trackBoxes, 'mdia');
     if (!mdia) continue;
 
@@ -579,6 +669,12 @@ function parseMoov(
     const stblBoxes = stbl ? readChildren(view, stbl.data, stbl.end) : [];
 
     if (handler === 'vide' && !videoCodecFourCC) {
+      if (
+        !alreadyPatched &&
+        hasTrailingExtradataPatchStructure(view, stblBoxes)
+      ) {
+        alreadyPatched = true;
+      }
       const tkhd = findBox(trackBoxes, 'tkhd');
       const tkhdInfo = tkhd
         ? parseTkhd(view, tkhd)
@@ -690,6 +786,7 @@ function parseMoov(
     majorBrand,
     faststart,
     fragmented,
+    alreadyPatched,
     encodedWidth,
     encodedHeight,
     rotation,
@@ -770,6 +867,7 @@ async function parseIsoBmffBlob(
       majorBrand,
       faststart,
       fragmented: false,
+      alreadyPatched: false,
       encodedWidth: null,
       encodedHeight: null,
       rotation: 0,
@@ -938,6 +1036,15 @@ export function evaluateCompressionRisk(
           'Matches TikTok’s standard HD playback tier with minimal forced rescaling.',
         riskPoints: 0,
       });
+    } else if (specs.alreadyPatched && shortEdge < 1070) {
+      findings.push({
+        id: 'resolution',
+        category: 'resolution',
+        status: 'pass',
+        title: `Forge Quality header metadata (${specs.width} × ${specs.height} container signal)`,
+        detail: `Container header intentionally reports ${specs.width} × ${specs.height} as part of Forge Quality’s upload protection — your full-resolution frames remain intact inside the stream.`,
+        riskPoints: 0,
+      });
     } else if (shortEdge < 1070) {
       findings.push({
         id: 'resolution',
@@ -947,6 +1054,16 @@ export function evaluateCompressionRisk(
         detail:
           'Sub-1080p uploads look noticeably softer after TikTok’s transcode and may miss TikTok’s higher-bitrate 1080p playback tier.',
         riskPoints: 18,
+      });
+    } else if (specs.alreadyPatched) {
+      findings.push({
+        id: 'resolution',
+        category: 'resolution',
+        status: 'pass',
+        title: `High-resolution Forge Quality export (${specs.width} × ${specs.height})`,
+        detail:
+          'Already prepared by Forge Quality for high-resolution TikTok upload.',
+        riskPoints: 0,
       });
     } else {
       findings.push({
@@ -1126,8 +1243,9 @@ export function evaluateCompressionRisk(
       category: 'filesize',
       status: 'fail',
       title: `Very large file (${formatBytes(specs.fileSizeBytes)})`,
-      detail:
-        'Exceeds TikTok’s ~287 MB mobile upload ceiling and invites aggressive server-side compression. Consider optimizing or enabling re-encoding in Forge Quality.',
+      detail: specs.alreadyPatched
+        ? 'Exceeds TikTok’s ~287 MB mobile app upload ceiling. Upload via TikTok on desktop/web, or re-patch your original unpatched source with re-encoding enabled if posting from mobile.'
+        : 'Exceeds TikTok’s ~287 MB mobile upload ceiling and invites aggressive server-side compression. Consider optimizing or enabling re-encoding in Forge Quality.',
       riskPoints: 24,
     });
   } else if (specs.fileSizeBytes > LARGE_FILE_WARN_BYTES) {
@@ -1136,8 +1254,9 @@ export function evaluateCompressionRisk(
       category: 'filesize',
       status: 'warn',
       title: `Large file size (${formatBytes(specs.fileSizeBytes)})`,
-      detail:
-        'Larger files are more likely to be compressed heavily on mobile uploads. Note: Forge Quality Free supports up to 70 MB and Premium supports up to 400 MB.',
+      detail: specs.alreadyPatched
+        ? 'Larger files upload most reliably on TikTok web or a fast Wi-Fi connection.'
+        : 'Larger files are more likely to be compressed heavily on mobile uploads. Note: Forge Quality Free supports up to 70 MB and Premium supports up to 400 MB.',
       riskPoints: 10,
     });
   } else {
@@ -1165,6 +1284,16 @@ export function evaluateCompressionRisk(
         'TikTok and Forge Quality work best with MP4 or MOV containers. Non-MP4 containers require full remuxing or re-encoding.',
       riskPoints: 24,
     });
+  } else if (specs.alreadyPatched) {
+    findings.push({
+      id: 'container',
+      category: 'container',
+      status: 'pass',
+      title: `Forge Quality patched ${specs.container} layout`,
+      detail:
+        'Container atoms are intentionally positioned by Forge Quality for TikTok upload protection. Upload directly to TikTok — do not re-remux or run faststart.',
+      riskPoints: 0,
+    });
   } else if (specs.faststart === false) {
     findings.push({
       id: 'container',
@@ -1172,7 +1301,7 @@ export function evaluateCompressionRisk(
       status: 'warn',
       title: `${specs.container} missing faststart (moov atom at end)`,
       detail:
-        'Metadata sits after the video payload, forcing players and upload pipelines to read the entire file before processing. Forge Quality fixes atom placement automatically.',
+        'Metadata sits after the video payload, forcing players and upload pipelines to read the entire file before processing. Export with Fast Start / Web Optimized enabled when possible.',
       riskPoints: 10,
     });
   } else if (specs.faststart === true) {
@@ -1287,7 +1416,15 @@ export function evaluateCompressionRisk(
   let recommendationHeadline: string;
   let recommendationBody: string;
 
-  if (level === 'high') {
+  if (specs.alreadyPatched) {
+    summary =
+      issueTitles.length > 0
+        ? `Already patched by Forge Quality — ready for TikTok. Note: ${issueTitles.join(' and ')} still apply to the source stream, so do not re-patch this output.`
+        : 'This file is already patched by Forge Quality and ready to upload directly to TikTok — no second pass needed.';
+    recommendationHeadline = 'Already patched by Forge Quality — ready for TikTok';
+    recommendationBody =
+      'Upload this file directly to TikTok as-is. Do not run it through Forge Quality again or re-export it, as remuxing will strip the optimization.';
+  } else if (level === 'high') {
     summary =
       issueTitles.length > 0
         ? `TikTok is very likely to re-encode this clip aggressively due to ${issueTitles.join(' and ')}.`
@@ -1368,12 +1505,27 @@ export async function inspectVideoBlob(
     videoMeta.width > 0 &&
     videoMeta.height > 0;
 
-  const width = hasValidElementDimensions
-    ? Math.round(videoMeta.width)
-    : boxDisplayWidth;
-  const height = hasValidElementDimensions
-    ? Math.round(videoMeta.height)
-    : boxDisplayHeight;
+  const alreadyPatched = parsed?.alreadyPatched ?? false;
+
+  const preferBoxDimensions = Boolean(
+    alreadyPatched &&
+      boxDisplayWidth &&
+      boxDisplayHeight &&
+      (!hasValidElementDimensions ||
+        Math.min(boxDisplayWidth, boxDisplayHeight) >
+          Math.min(videoMeta.width, videoMeta.height)),
+  );
+
+  const width = preferBoxDimensions
+    ? boxDisplayWidth
+    : hasValidElementDimensions
+      ? Math.round(videoMeta.width)
+      : boxDisplayWidth;
+  const height = preferBoxDimensions
+    ? boxDisplayHeight
+    : hasValidElementDimensions
+      ? Math.round(videoMeta.height)
+      : boxDisplayHeight;
 
   const hasValidElementDuration =
     videoMeta !== null &&
@@ -1404,6 +1556,7 @@ export async function inspectVideoBlob(
     majorBrand: parsed?.majorBrand ?? null,
     faststart: parsed?.faststart ?? null,
     fragmented: parsed?.fragmented ?? false,
+    alreadyPatched,
     width,
     height,
     encodedWidth: parsed?.encodedWidth ?? null,

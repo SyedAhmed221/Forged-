@@ -159,6 +159,8 @@ interface SyntheticVideoOptions {
   mdatMode?: 'standard' | 'wide64' | 'open-ended';
   fragmented?: boolean;
   useMdhdV1?: boolean;
+  trackUdtaTag?: string;
+  orionExtradataTail?: boolean;
 }
 
 function buildSyntheticMp4(options: SyntheticVideoOptions = {}): Blob {
@@ -177,6 +179,8 @@ function buildSyntheticMp4(options: SyntheticVideoOptions = {}): Blob {
     mdatMode = 'standard',
     fragmented = false,
     useMdhdV1 = false,
+    trackUdtaTag,
+    orionExtradataTail = false,
   } = options;
 
   const ftyp = atom(
@@ -196,16 +200,33 @@ function buildSyntheticMp4(options: SyntheticVideoOptions = {}): Blob {
     ? buildMdhdV1(timescale, totalTicks)
     : atom('mdhd', uints(0, 0, 0, timescale, totalTicks));
 
-  const videoStblChildren = [
-    atom('stsd', uints(0, 1), buildVideoSampleEntry(codec, width, height)),
-    buildStts(sttsEntries),
-  ];
-  if (videoSampleSizeBytes > 0 && totalSamples > 0) {
+  const stsd = orionExtradataTail
+    ? atom(
+        'stsd',
+        uints(0, 2),
+        buildVideoSampleEntry(codec, width, height),
+        buildVideoSampleEntry(codec, width, height),
+      )
+    : atom('stsd', uints(0, 1), buildVideoSampleEntry(codec, width, height));
+
+  const videoStblChildren = [stsd, buildStts(sttsEntries)];
+  if (orionExtradataTail && totalSamples >= 10) {
+    videoStblChildren.push(
+      atom('stsc', uints(0, 2, 1, 1, 1, totalSamples - 1, 2, 2)),
+    );
+    const sizes = Array.from({ length: totalSamples }, (_, idx) =>
+      idx === totalSamples - 2
+        ? 92
+        : idx === totalSamples - 1
+          ? 47
+          : videoSampleSizeBytes,
+    );
+    videoStblChildren.push(atom('stsz', uints(0, 0, totalSamples, ...sizes)));
+  } else if (videoSampleSizeBytes > 0 && totalSamples > 0) {
     videoStblChildren.push(buildStsz(videoSampleSizeBytes, totalSamples));
   }
 
-  const videoTrack = atom(
-    'trak',
+  const videoTrackChildren = [
     buildTkhd({ width, height, rotation }),
     atom(
       'mdia',
@@ -213,7 +234,11 @@ function buildSyntheticMp4(options: SyntheticVideoOptions = {}): Blob {
       atom('hdlr', uints(0, 0), Buffer.from('vide', 'ascii')),
       atom('minf', atom('stbl', ...videoStblChildren)),
     ),
-  );
+  ];
+  if (trackUdtaTag) {
+    videoTrackChildren.push(atom('udta', Buffer.from(trackUdtaTag, 'latin1')));
+  }
+  const videoTrack = atom('trak', ...videoTrackChildren);
 
   const moovChildren = [
     atom(
@@ -305,6 +330,7 @@ describe('MP4 / MOV box inspection', () => {
 
     const report = await inspectVideoBlob(blob, { fileName: 'trailing.mp4' });
     expect(report.specs.faststart).toBe(false);
+    expect(report.specs.alreadyPatched).toBe(false);
     expect(report.specs.width).toBe(1080);
     expect(report.specs.height).toBe(1920);
     expect(report.specs.fps).toBeCloseTo(60, 2);
@@ -397,6 +423,67 @@ describe('MP4 / MOV box inspection', () => {
     await expect(
       inspectVideoBlob(garbage, { fileName: 'notes.txt' }),
     ).rejects.toThrow(/Could not read video metadata/i);
+  });
+
+  it('detects already-patched Forge Quality MP4 via udta tag and avoids faststart or 720p warnings', async () => {
+    const blob = buildSyntheticMp4({
+      width: 1080,
+      height: 1920,
+      trailingMoov: true,
+      trackUdtaTag:
+        'TikQuick Quality Method - https://tikquick.online/ - v28 - Orion',
+    });
+
+    // Simulate browser <video> element reporting 720x1280 from Orion trailing SPS
+    const report = await inspectVideoBlob(blob, {
+      fileName: 'Nex 3-forged.mp4',
+      videoElementMeta: { width: 720, height: 1280, duration: 10 },
+    });
+
+    expect(report.specs.alreadyPatched).toBe(true);
+    expect(report.specs.faststart).toBe(false);
+    expect(report.specs.width).toBe(1080);
+    expect(report.specs.height).toBe(1920);
+    expect(report.risk.score).toBe(0);
+    expect(report.risk.counts.warn).toBe(0);
+    expect(report.risk.counts.fail).toBe(0);
+    expect(
+      report.risk.findings.find((f) => f.category === 'container')?.status,
+    ).toBe('pass');
+    expect(
+      report.risk.findings.find((f) => f.category === 'resolution')?.status,
+    ).toBe('pass');
+    expect(report.risk.recommendationHeadline).toBe(
+      'Already patched by Forge Quality — ready for TikTok',
+    );
+  });
+
+  it('detects patched MP4 via trailing extradata stsd/stsc/stsz structure even with 720x1280 header metadata', async () => {
+    const blob = buildSyntheticMp4({
+      width: 720,
+      height: 1280,
+      trailingMoov: true,
+      orionExtradataTail: true,
+    });
+
+    const report = await inspectVideoBlob(blob, {
+      fileName: 'patched-no-udta.mp4',
+      videoElementMeta: { width: 720, height: 1280, duration: 10 },
+    });
+
+    expect(report.specs.alreadyPatched).toBe(true);
+    expect(report.risk.score).toBe(0);
+    expect(report.risk.counts.warn).toBe(0);
+    expect(report.risk.counts.fail).toBe(0);
+    expect(
+      report.risk.findings.find((f) => f.category === 'container')?.status,
+    ).toBe('pass');
+    expect(
+      report.risk.findings.find((f) => f.category === 'resolution')?.status,
+    ).toBe('pass');
+    expect(
+      report.risk.findings.find((f) => f.category === 'resolution')?.title,
+    ).toContain('720 × 1280');
   });
 });
 
@@ -491,6 +578,7 @@ describe('TikTok compression risk scoring', () => {
       majorBrand: 'isom',
       faststart: true,
       fragmented: false,
+      alreadyPatched: false,
       width: 1080,
       height: 1920,
       encodedWidth: 1080,

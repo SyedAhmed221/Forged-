@@ -315,6 +315,30 @@ export function QualityChecker() {
               className={styles.report}
               aria-label="Video quality report"
             >
+              {report.specs.alreadyPatched && (
+                <div className={styles.patchedBanner} role="status">
+                  <div className={styles.patchedBannerMain}>
+                    <ShieldCheck
+                      size={20}
+                      className={styles.patchedBannerIcon}
+                      aria-hidden
+                    />
+                    <div className={styles.patchedBannerCopy}>
+                      <strong>
+                        Already patched by Forge Quality — ready for TikTok
+                      </strong>
+                      <p>
+                        This file already has Forge Quality’s upload protection
+                        applied. Upload it directly to TikTok as-is — do not
+                        patch it a second time or re-export with faststart,
+                        which would strip the optimization.
+                      </p>
+                    </div>
+                  </div>
+                  <span className={styles.patchedBadge}>Patched</span>
+                </div>
+              )}
+
               <div className={styles.reportTop}>
                 <div className={styles.previewCard}>
                   <div className={styles.previewStage}>
@@ -509,6 +533,12 @@ export function QualityChecker() {
                       {report.specs.rotation !== 0
                         ? ` (${report.specs.rotation}° rotated)`
                         : ''}
+                      {report.specs.alreadyPatched &&
+                      report.specs.width &&
+                      report.specs.height &&
+                      Math.min(report.specs.width, report.specs.height) < 1070
+                        ? ' · Patched header metadata'
+                        : ''}
                     </span>
                   </div>
 
@@ -608,13 +638,15 @@ export function QualityChecker() {
                       {report.specs.container}
                     </dd>
                     <span className={styles.specSub}>
-                      {report.specs.faststart === true
-                        ? 'Faststart ready (moov before mdat)'
-                        : report.specs.faststart === false
-                          ? 'Missing faststart (moov at end)'
-                          : report.specs.fragmented
-                            ? 'Fragmented layout (mvex)'
-                            : 'Atom order unverified'}
+                      {report.specs.alreadyPatched
+                        ? 'Forge Quality patched layout'
+                        : report.specs.faststart === true
+                          ? 'Faststart ready (moov before mdat)'
+                          : report.specs.faststart === false
+                            ? 'Missing faststart (moov at end)'
+                            : report.specs.fragmented
+                              ? 'Fragmented layout (mvex)'
+                              : 'Atom order unverified'}
                     </span>
                   </div>
                 </dl>
@@ -662,18 +694,34 @@ export function QualityChecker() {
                   <p>{report.risk.recommendationBody}</p>
                 </div>
                 <div className={styles.ctaActions}>
-                  <Button asChild size="lg">
-                    <Link href="/optimize">
-                      Optimize with Forge Quality
-                      <ArrowUpRight size={17} aria-hidden />
-                    </Link>
-                  </Button>
-                  <Button asChild variant="secondary" size="lg">
-                    <Link href="/packs">Explore Quality Packs</Link>
-                  </Button>
-                  <Link href="/subscription" className="text-link">
-                    Compare plans <ArrowRight size={14} aria-hidden />
-                  </Link>
+                  {report.specs.alreadyPatched ? (
+                    <>
+                      <Button asChild size="lg">
+                        <Link href="/analytics">
+                          Check Post in TikTok Analytics
+                          <ArrowUpRight size={17} aria-hidden />
+                        </Link>
+                      </Button>
+                      <Button asChild variant="secondary" size="lg">
+                        <Link href="/optimize">Patch Another Video</Link>
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button asChild size="lg">
+                        <Link href="/optimize">
+                          Optimize with Forge Quality
+                          <ArrowUpRight size={17} aria-hidden />
+                        </Link>
+                      </Button>
+                      <Button asChild variant="secondary" size="lg">
+                        <Link href="/packs">Explore Quality Packs</Link>
+                      </Button>
+                      <Link href="/subscription" className="text-link">
+                        Compare plans <ArrowRight size={14} aria-hidden />
+                      </Link>
+                    </>
+                  )}
                 </div>
               </section>
             </article>
