@@ -4,6 +4,7 @@ import {
   parseFfmpegFrameCount,
   parseFfmpegProgressPercent,
   unsupportedTwoChannelAudioFilters,
+  needsStereoAacAudio,
 } from '../services/worker/src/media';
 it('rejects non-video, zero duration, and incorrect containers', () => {
   for (const value of [
@@ -76,4 +77,50 @@ it('builds stereo channelmap filters for patched exotic 2-channel audio layouts'
   expect(
     unsupportedTwoChannelAudioFilters('Invalid data found', streams),
   ).toEqual([]);
+});
+
+it('detects when audio must be normalized to stereo AAC-LC for TikQuick v27', () => {
+  const base = { duration: 10, format: 'mp4' };
+  const video = { codec_type: 'video', codec_name: 'h264', width: 1080, height: 1920 };
+
+  // Already stereo AAC-LC -> no normalization needed
+  expect(
+    needsStereoAacAudio({
+      ...base,
+      streams: [video, { codec_type: 'audio', codec_name: 'aac', channels: 2, profile: 'LC' }],
+    }),
+  ).toBe(false);
+  expect(
+    needsStereoAacAudio({
+      ...base,
+      streams: [video, { codec_type: 'audio', codec_name: 'aac', channels: 2 }],
+    }),
+  ).toBe(false);
+
+  // Missing audio, mono, 5.1 surround, non-AAC, or HE-AAC -> needs normalization
+  expect(needsStereoAacAudio({ ...base, streams: [video] })).toBe(true);
+  expect(
+    needsStereoAacAudio({
+      ...base,
+      streams: [video, { codec_type: 'audio', codec_name: 'aac', channels: 1, profile: 'LC' }],
+    }),
+  ).toBe(true);
+  expect(
+    needsStereoAacAudio({
+      ...base,
+      streams: [video, { codec_type: 'audio', codec_name: 'aac', channels: 6, profile: 'LC' }],
+    }),
+  ).toBe(true);
+  expect(
+    needsStereoAacAudio({
+      ...base,
+      streams: [video, { codec_type: 'audio', codec_name: 'pcm_s16le', channels: 2 }],
+    }),
+  ).toBe(true);
+  expect(
+    needsStereoAacAudio({
+      ...base,
+      streams: [video, { codec_type: 'audio', codec_name: 'aac', channels: 2, profile: 'HE-AAC' }],
+    }),
+  ).toBe(true);
 });

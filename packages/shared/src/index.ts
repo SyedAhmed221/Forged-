@@ -21,6 +21,7 @@ export type MediaMetadata = {
   streams: {
     codec_type: string;
     codec_name?: string;
+    profile?: string;
     width?: number;
     height?: number;
     sample_rate?: string;

@@ -1012,7 +1012,9 @@ export function Studio({
                             ? 'Verifying upload…'
                             : busy
                               ? 'Uploading…'
-                              : 'Patch normally'}
+                              : instantPatchEnabled
+                                ? 'Patch normally'
+                                : 'Optimize video'}
                         </Button>
                       ) : (
                         <Button

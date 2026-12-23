@@ -165,6 +165,97 @@ function runFfmpegCompress(
   });
 }
 
+export function needsStereoAacAudio(metadata: MediaMetadata): boolean {
+  const audio = metadata.streams.find((s) => s.codec_type === 'audio');
+  if (!audio) return true;
+  if (audio.codec_name !== 'aac' || audio.channels !== 2) return true;
+  if (audio.profile && !/\blc\b/i.test(audio.profile)) return true;
+  return false;
+}
+
+export async function ensureStereoAacAudio(
+  source: string,
+  output: string,
+  hasAudio: boolean,
+  duration: number,
+  signal: AbortSignal,
+): Promise<number> {
+  const args = hasAudio
+    ? [
+        '-y',
+        '-v',
+        'error',
+        '-protocol_whitelist',
+        'file,pipe',
+        '-i',
+        source,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-profile:a',
+        'aac_low',
+        '-ac',
+        '2',
+        '-ar',
+        '48000',
+        '-b:a',
+        '192k',
+        '-movflags',
+        '+faststart',
+        '-f',
+        'mp4',
+        output,
+      ]
+    : [
+        '-y',
+        '-v',
+        'error',
+        '-protocol_whitelist',
+        'file,pipe',
+        '-i',
+        source,
+        '-f',
+        'lavfi',
+        '-t',
+        String(Math.max(0.1, duration)),
+        '-i',
+        'anullsrc=channel_layout=stereo:sample_rate=48000',
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-profile:a',
+        'aac_low',
+        '-ac',
+        '2',
+        '-ar',
+        '48000',
+        '-b:a',
+        '128k',
+        '-shortest',
+        '-movflags',
+        '+faststart',
+        '-f',
+        'mp4',
+        output,
+      ];
+  await exec(process.env.FFMPEG_PATH || 'ffmpeg', args, {
+    signal,
+    timeout: 5 * 60 * 1000,
+    maxBuffer: 1024 * 1024,
+  });
+  return (await stat(output)).size;
+}
+
 export async function remuxFaststartMp4(
   source: string,
   output: string,
@@ -270,6 +361,7 @@ const probeSchema = z.object({
     z.object({
       codec_type: z.string(),
       codec_name: z.string().optional(),
+      profile: z.string().optional(),
       width: z.number().optional(),
       height: z.number().optional(),
       sample_rate: z.string().optional(),

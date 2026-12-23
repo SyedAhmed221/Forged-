@@ -6,6 +6,7 @@ import { inspectMedia } from '../services/worker/src/media';
 import {
   inspectProviderMedia,
   paddingSuffix,
+  extradataPatchSuffix,
   decodedFrameCount,
 } from '../services/worker/src/provider-media';
 
@@ -39,6 +40,39 @@ it('recognizes only a trailing repeated eight-byte sample reference', () => {
     'size=200|pos=100\nsize=8|pos=N/A',
   ])
     expect(paddingSuffix(table)).toBeUndefined();
+});
+
+it('recognizes only a tiny trailing New Extradata patch suffix (TikQuick v27)', () => {
+  // Exact pattern from TikQuick v27 output on Nex 3 Finished.mp4
+  expect(
+    extradataPatchSuffix(
+      'size=647|pos=384653583\nsize=74|pos=384654879\nsize=92|pos=384654953|side_data_type=New Extradata\n\nsize=47|pos=384655045\n',
+    ),
+  ).toEqual({ real: 2, count: 2 });
+
+  // Standalone side_data_type line variant
+  expect(
+    extradataPatchSuffix(
+      'size=2000|pos=100\nsize=92|pos=2100\nsize=47|pos=2192\n',
+    ),
+  ).toBeUndefined();
+  expect(
+    extradataPatchSuffix(
+      'size=2000|pos=100\nsize=92|pos=2100\nside_data_type=New Extradata\nsize=47|pos=2192\n',
+    ),
+  ).toEqual({ real: 1, count: 2 });
+
+  // Must fail closed on mid-stream New Extradata, oversized trailing packets, or no real frames
+  for (const table of [
+    '',
+    'size=92|pos=100|side_data_type=New Extradata',
+    'size=2000|pos=100\nsize=92|pos=2100|side_data_type=New Extradata\nsize=5000|pos=2192',
+    'size=2000|pos=100\nsize=92|pos=2100|side_data_type=New Extradata\n' +
+      Array.from({ length: 17 }, (_, i) => `size=47|pos=${2200 + i * 47}`).join(
+        '\n',
+      ),
+  ])
+    expect(extradataPatchSuffix(table)).toBeUndefined();
 });
 
 // Enable real decoder regression checks with the worker's configured tools.

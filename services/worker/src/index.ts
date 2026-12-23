@@ -18,7 +18,13 @@ import {
   MAX_INSTANT_PATCH_BYTES,
   type ProviderTimings,
 } from './providers/tikquick';
-import { inspectMedia, compressToLimit, remuxFaststartMp4 } from './media';
+import {
+  inspectMedia,
+  compressToLimit,
+  remuxFaststartMp4,
+  needsStereoAacAudio,
+  ensureStereoAacAudio,
+} from './media';
 import { limitsFor } from '../../../packages/shared/src/plans';
 import { inspectProviderMedia } from './provider-media';
 import {
@@ -249,6 +255,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
     }
     const providerStartedAt = Date.now();
     let remuxMs = 0;
+    let audioRemuxMs = 0;
     let usedInstantPatch = false;
     let response: Response;
     if (job.use_encoder && !oversized) {
@@ -258,50 +265,92 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
         job.patch_method || 'orion',
       );
     } else {
-      let patchSource = source;
-      if (source.size <= MAX_INSTANT_PATCH_BYTES) {
-        const alreadyFaststart = await extractFaststartPrefix(
-          source.path,
-          source.size,
-        );
-        if (!alreadyFaststart) {
-          const remuxStartedAt = Date.now();
-          const remuxedPath = join(dir, 'faststart.mp4');
-          try {
-            const remuxedSize = await remuxFaststartMp4(
-              source.path,
-              remuxedPath,
-              signal,
-            );
-            remuxMs = Date.now() - remuxStartedAt;
-            if (remuxedSize <= MAX_INSTANT_PATCH_BYTES) {
-              patchSource = {
-                path: remuxedPath,
-                filename: `${source.filename.replace(/\.[^.]+$/, '')}.mp4`,
-                size: remuxedSize,
-              };
-            }
-          } catch (remuxErr) {
-            signal.throwIfAborted();
-            remuxMs = Date.now() - remuxStartedAt;
-            console.warn(
-              JSON.stringify({
-                event: 'remux_faststart_skipped',
-                job_id: job.id,
-                detail:
-                  remuxErr instanceof Error
-                    ? remuxErr.message.slice(0, 200)
-                    : String(remuxErr).slice(0, 200),
-              }),
-            );
+      // TikQuick v27 requires stereo AAC-LC audio. Normalize non-stereo/non-AAC
+      // or muted sources using -c:v copy (zero video re-encoding) before upload.
+      if (!oversized && needsStereoAacAudio(input)) {
+        const audioRemuxStartedAt = Date.now();
+        const audioFixedPath = join(dir, 'stereo-aac.mp4');
+        const hasAudio = input.streams.some((s) => s.codec_type === 'audio');
+        try {
+          const fixedSize = await ensureStereoAacAudio(
+            source.path,
+            audioFixedPath,
+            hasAudio,
+            input.duration,
+            signal,
+          );
+          audioRemuxMs = Date.now() - audioRemuxStartedAt;
+          if (fixedSize <= limits.bytes) {
+            source.path = audioFixedPath;
+            source.size = fixedSize;
+            source.filename = `${source.filename.replace(/\.[^.]+$/, '')}.mp4`;
           }
+        } catch (audioErr) {
+          signal.throwIfAborted();
+          audioRemuxMs = Date.now() - audioRemuxStartedAt;
+          console.warn(
+            JSON.stringify({
+              event: 'audio_normalize_skipped',
+              job_id: job.id,
+              detail:
+                audioErr instanceof Error
+                  ? audioErr.message.slice(0, 200)
+                  : String(audioErr).slice(0, 200),
+            }),
+          );
         }
       }
-      const patched = await provider.instantPatch(
-        patchSource,
-        hooks,
-        job.patch_method || 'orion',
-      );
+
+      const workerInstantPatchEnabled =
+        process.env.TIKQUICK_WORKER_INSTANT_PATCH === 'true';
+      let patched: Response | null = null;
+      if (workerInstantPatchEnabled) {
+        let patchSource = source;
+        if (source.size <= MAX_INSTANT_PATCH_BYTES) {
+          const alreadyFaststart = await extractFaststartPrefix(
+            source.path,
+            source.size,
+          );
+          if (!alreadyFaststart) {
+            const remuxStartedAt = Date.now();
+            const remuxedPath = join(dir, 'faststart.mp4');
+            try {
+              const remuxedSize = await remuxFaststartMp4(
+                source.path,
+                remuxedPath,
+                signal,
+              );
+              remuxMs = Date.now() - remuxStartedAt;
+              if (remuxedSize <= MAX_INSTANT_PATCH_BYTES) {
+                patchSource = {
+                  path: remuxedPath,
+                  filename: `${source.filename.replace(/\.[^.]+$/, '')}.mp4`,
+                  size: remuxedSize,
+                };
+              }
+            } catch (remuxErr) {
+              signal.throwIfAborted();
+              remuxMs = Date.now() - remuxStartedAt;
+              console.warn(
+                JSON.stringify({
+                  event: 'remux_faststart_skipped',
+                  job_id: job.id,
+                  detail:
+                    remuxErr instanceof Error
+                      ? remuxErr.message.slice(0, 200)
+                      : String(remuxErr).slice(0, 200),
+                }),
+              );
+            }
+          }
+        }
+        patched = await provider.instantPatch(
+          patchSource,
+          hooks,
+          job.patch_method || 'orion',
+        );
+      }
+
       if (patched) {
         usedInstantPatch = true;
         response = patched;
@@ -382,6 +431,7 @@ async function processJob(db: PoolClient, job: ClaimedJob) {
           oversized,
           used_instant_patch: usedInstantPatch,
           remux_ms: remuxMs,
+          audio_remux_ms: audioRemuxMs,
           input_bytes: Number(job.input_size_bytes),
           output_bytes: bytes,
           download_ms: downloadMs,
