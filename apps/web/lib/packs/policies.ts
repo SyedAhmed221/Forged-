@@ -13,7 +13,7 @@ export const packPolicies = {
       ],
       [
         'Your purchase',
-        'Standard costs GBP 74, Premium costs GBP 115, and Blender Intro / Edit projects are quoted individually between GBP 80 and GBP 300 depending on workload and time consumption. Each is a one-time purchase or bespoke commission, separate from any Forge subscription, arranged via a ticket in our Discord server. Standard and Premium include the same PC-only PDF method and its linked resources; Premium also includes the personal support described on its product page.',
+        'Standard costs GBP 74, Premium costs GBP 115, and Blender Intros / Video Edits projects are quoted individually between GBP 80 and GBP 300 depending on workload and time consumption. Each is a one-time purchase or bespoke commission, separate from any Forge subscription, arranged via a ticket in our Discord server. Standard and Premium include the same PC-only PDF method and its linked resources; Premium also includes the personal support described on its product page.',
       ],
       [
         'Delivery and access',

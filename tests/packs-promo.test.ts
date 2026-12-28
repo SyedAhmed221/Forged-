@@ -232,13 +232,13 @@ describe('Quality pack promo codes', () => {
     expect(quoteServicePromo.status).toBe(404);
   });
 
-  it('lists Blender Intro / Edit (£80 – £300) as a bespoke quote service and removes retired packs', async () => {
+  it('lists Blender Intros / Video Edits (£80 – £300) as a bespoke quote service and removes retired packs', async () => {
     expect(packById('jago-full-quality-lifetime')).toBeUndefined();
     expect(packById('quality-max-your-vid')).toBeUndefined();
 
     const service = packById('blender-intro-edit');
     expect(service).toMatchObject({
-      name: 'Blender Intro / Edit',
+      name: 'Blender Intros / Video Edits',
       priceMinor: 8000,
       priceMaxMinor: 30000,
       currency: 'GBP',
@@ -267,7 +267,7 @@ describe('Quality pack promo codes', () => {
           paypal_order_id: '',
           capture_id: 'pi_service123',
           product_id: 'blender-intro-edit',
-          product_name: 'Blender Intro / Edit',
+          product_name: 'Blender Intros / Video Edits',
           file_key: '',
           download_name: '',
           price_minor: 15000,
@@ -283,7 +283,7 @@ describe('Quality pack promo codes', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const payload = JSON.parse(String(fetchMock.mock.calls[0][1].body));
       expect(payload.subject).toBe('Your Forge Quality order receipt');
-      expect(payload.text).toContain('Blender Intro / Edit');
+      expect(payload.text).toContain('Blender Intros / Video Edits');
       expect(payload.text).toContain('£150.00');
       expect(payload.text).toContain('jagofq@gmail.com');
       expect(payload.text).not.toContain('/packs/download#');

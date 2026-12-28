@@ -97,7 +97,7 @@ const catalog: Pack[] = [
   {
     id: 'blender-intro-edit',
     slug: 'blender-intro-edit',
-    name: 'Blender Intro / Edit',
+    name: 'Blender Intros / Video Edits',
     packageLabel: 'Bespoke Quote',
     description:
       'Custom Blender 3D intros and bespoke video edits tailored to your project. Quoted individually from £80 to £300 based on workload and time consumption.',
