@@ -27,6 +27,19 @@ function policyFor(slug: string) {
     : undefined;
 }
 
+function formatBulletItem(item: string) {
+  const colonIdx = item.indexOf(': ');
+  if (colonIdx > 0 && colonIdx <= 42) {
+    return (
+      <>
+        <strong className={styles.bulletLead}>{item.slice(0, colonIdx + 1)}</strong>{' '}
+        {item.slice(colonIdx + 2)}
+      </>
+    );
+  }
+  return item;
+}
+
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -82,7 +95,7 @@ export default async function PackDetail({ params }: Props) {
         <p>{pack.description}</p>
       </header>
       <div className={styles.detail}>
-        <article className={styles.cardBody}>
+        <article className={`${styles.cardBody} ${styles.detailArticle}`}>
           {pack.images.map((image) => (
             <Image
               key={image.src}
@@ -93,36 +106,44 @@ export default async function PackDetail({ params }: Props) {
               height={428}
             />
           ))}
-          {pack.details.split('\n\n').map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-          <h2>What’s included</h2>
-          <ul>
-            {pack.contents.map((item) => (
-              <li key={item}>{item}</li>
+          <div className={styles.detailIntro}>
+            {pack.details.split('\n\n').map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
             ))}
-          </ul>
+          </div>
+          <section className={styles.detailSection}>
+            <h2>What’s included</h2>
+            <ul className={styles.bulletList}>
+              {pack.contents.map((item) => (
+                <li key={item}>{formatBulletItem(item)}</li>
+              ))}
+            </ul>
+          </section>
           {pack.quoteQuestions && (
-            <>
+            <section className={styles.detailSection}>
               <h2>What the Discord quote form asks</h2>
-              <ul>
+              <ul className={styles.bulletList}>
                 {pack.quoteQuestions.map((question) => (
-                  <li key={question}>{question}</li>
+                  <li key={question}>{formatBulletItem(question)}</li>
                 ))}
               </ul>
-            </>
+            </section>
           )}
           {pack.supportDetails && (
-            <>
+            <section className={styles.detailSection}>
               <h2>Premium: full 1-2-1 support</h2>
-              {pack.supportDetails.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </>
+              <div className={styles.detailIntro}>
+                {pack.supportDetails.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
+              </div>
+            </section>
           )}
-          <p>{pack.sizeLabel}</p>
-          <h2>Licence</h2>
-          <p>{pack.licence}</p>
+          <p className={styles.detailMetaNote}>{pack.sizeLabel}</p>
+          <section className={styles.detailSection}>
+            <h2>Licence</h2>
+            <p>{pack.licence}</p>
+          </section>
         </article>
         <aside className={styles.card}>
           <div className={styles.cardBody}>

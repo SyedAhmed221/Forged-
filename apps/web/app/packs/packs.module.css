@@ -96,6 +96,70 @@
 .cardBody ul {
   padding-inline-start: 20px;
 }
+.detailArticle {
+  gap: 24px;
+  padding-inline: 0;
+  padding-top: 0;
+}
+.detailIntro {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+.detailIntro p {
+  font-size: 15px;
+  line-height: 1.65;
+  color: #b4b9c8;
+}
+.detailSection {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  padding-top: 22px;
+  border-top: 1px solid #242731;
+}
+.detailSection h2 {
+  font-size: 16px;
+  letter-spacing: 0.05em;
+  color: #f3f5fa;
+}
+.detailSection p {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: #b4b9c8;
+}
+.bulletList {
+  list-style-type: disc;
+  list-style-position: outside;
+  margin: 0;
+  padding-inline-start: 22px;
+  display: grid;
+  gap: 11px;
+  width: 100%;
+}
+.bulletList li {
+  padding-inline-start: 4px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #c8cddb;
+}
+.bulletList li::marker {
+  color: #9ba4ba;
+}
+.bulletLead {
+  font-weight: 600;
+  color: #f2f4fa;
+}
+.detailMetaNote {
+  width: 100%;
+  padding: 13px 16px;
+  border: 1px solid #272b36;
+  border-radius: 10px;
+  background: #111319;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #b8becd !important;
+}
 .preview {
   display: block;
   width: 100%;
