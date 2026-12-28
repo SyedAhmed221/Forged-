@@ -715,7 +715,7 @@ export function QualityChecker() {
                         </Link>
                       </Button>
                       <Button asChild variant="secondary" size="lg">
-                        <Link href="/packs">Explore Quality Packs</Link>
+                        <Link href="/packs">Explore Forge Packs</Link>
                       </Button>
                       <Link href="/subscription" className="text-link">
                         Compare plans <ArrowRight size={14} aria-hidden />

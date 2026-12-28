@@ -23,10 +23,10 @@ export default function PacksPage() {
         />
       </div>
       <header className={styles.heading}>
-        <h1>Forge Quality Packs</h1>
+        <h1>Forge Packs</h1>
         <p>
-          One-time purchase. No subscription. Open a ticket in our Discord
-          server to purchase any pack.
+          Packs and bespoke Blender &amp; editing services. Open a ticket in our
+          Discord server to purchase a pack or request a custom quote.
         </p>
       </header>
       {packs.length ? (
@@ -55,6 +55,11 @@ export default function PacksPage() {
                         <strong>{packPrice(option)}</strong>
                       </p>
                     ))}
+                    {pack.pricingMode === 'quote' && (
+                      <p className={styles.quoteNote}>
+                        Dependent on workload &amp; time consumption
+                      </p>
+                    )}
                   </div>
                   <Button asChild className={styles.cardAction}>
                     <Link

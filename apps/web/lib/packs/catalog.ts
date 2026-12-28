@@ -6,6 +6,7 @@ export type Pack = {
   description: string;
   details: string;
   priceMinor: number;
+  priceMaxMinor?: number;
   currency: 'GBP' | 'USD' | 'EUR';
   images: { src: string; alt: string }[];
   contents: string[];
@@ -15,6 +16,8 @@ export type Pack = {
   downloadName: string;
   active: boolean;
   fulfilment?: 'download' | 'service';
+  pricingMode?: 'fixed' | 'quote';
+  quoteQuestions?: string[];
   ctaLabel?: string;
   family?: string;
   packageLabel?: string;
@@ -92,55 +95,38 @@ const catalog: Pack[] = [
     active: true,
   },
   {
-    id: 'jago-full-quality-lifetime',
-    slug: 'jago-full-quality-pack',
-    name: 'JAGO FULL QUALITY PACK (LIFETIME)',
+    id: 'blender-intro-edit',
+    slug: 'blender-intro-edit',
+    name: 'Blender Intro / Edit',
+    packageLabel: 'Bespoke Quote',
     description:
-      'Get JAGO’s full quality method from start to finish, with regular updates.',
+      'Custom Blender 3D intros and bespoke video edits tailored to your project. Quoted individually from £80 to £300 based on workload and time consumption.',
     details:
-      'We’ll arrange a call with you to discuss everything in detail and help you get the best quality possible.',
-    priceMinor: 50000,
+      'Looking for a custom Blender 3D intro, cinematic sequence, or full bespoke edit? Every project is tailored around your clips, pacing, and creative direction.\n\nWe provide bespoke quotes ranging from £80 to £300 — pricing depends on project workload, complexity, length, and turnaround time.\n\nTo enquire about our editing work or Blender work, join our Discord server and create a quote ticket. A quick project form will load asking specific questions about your project so our team can review your brief and give you an accurate quote.',
+    priceMinor: 8000,
+    priceMaxMinor: 30000,
     currency: 'GBP',
-    images: [
-      {
-        src: '/packs/jago-pack.webp',
-        alt: 'JAGO Full Quality Pack chrome logo',
-      },
-    ],
-    contents: [
-      'JAGO’s full quality method from start to finish',
-      'Regular method updates',
-      'A detailed call to discuss the process and your quality setup',
-    ],
-    sizeLabel: 'Delivered directly via your Discord ticket once confirmed.',
-    licence: pendingLicence,
-    fileKey: '',
-    downloadName: 'jago-full-quality-pack.zip',
-    active: true,
-  },
-  {
-    id: 'quality-max-your-vid',
-    slug: 'quality-max-your-vid',
-    name: 'We Quality Max Your Vid',
-    description:
-      'Send us your clip and we’ll run it through our full Max Quality pipeline for you — ready to post in maximum quality.',
-    details:
-      'Don’t want to set up the full PC workflow yourself? Let us do it for you.\n\nSend us your clip and we’ll run it through the exact Max Quality process we use on our own content — enhancing sharpness, clarity and smoothness so TikTok’s compression doesn’t crush your detail.\n\nOpen a ticket in our Discord server to order and share your clip — we’ll send your quality-maxed video straight back to you.',
-    priceMinor: 3000,
-    currency: 'GBP',
+    pricingMode: 'quote',
     images,
     contents: [
-      'Full Max Quality processing done for you on 1 video clip',
-      'Enhanced sharpness, clarity and smoothness using our exact workflow',
-      'Exported and prepared specifically to hold maximum quality on TikTok',
-      'Finished video delivered directly back to you via your Discord ticket',
+      'Custom Blender 3D intros, scenes, animations, and bespoke video edits',
+      'Bespoke quote (£80 – £300) tailored to workload and time consumption',
+      'Direct 1-to-1 communication with our editors in your private Discord ticket',
+      'Delivered in maximum upload-ready quality for TikTok and social platforms',
+    ],
+    quoteQuestions: [
+      'Service needed (Blender 3D Intro, Full Video Edit, or Both)',
+      'Project description, estimated length, and footage readiness',
+      'Song request (optional — having a song ready helps speed up editing, or choose no preference)',
+      'Style references or inspiration links (TikTok, YouTube, etc.)',
+      'Target deadline, estimated budget (£80 – £300), and any extra notes',
     ],
     sizeLabel:
-      'Done-for-you service · Open a ticket in our Discord server to order and send your clip.',
+      'Bespoke quote (£80 – £300) · Dependent on workload and time consumption · Arranged via Discord ticket form.',
     licence:
-      'For your own use on personal or commercial content. Includes full Max Quality processing for one video clip per purchase.',
+      'For your own use on personal or commercial content once your bespoke project is completed and delivered.',
     fulfilment: 'service',
-    ctaLabel: 'View pack',
+    ctaLabel: 'Enquire & get a quote',
     fileKey: '',
     downloadName: '',
     active: true,
@@ -148,7 +134,8 @@ const catalog: Pack[] = [
 ];
 
 export const packAvailable = (pack: Pack) =>
-  pack.fulfilment === 'service' || Boolean(pack.fileKey);
+  pack.pricingMode !== 'quote' &&
+  (pack.fulfilment === 'service' || Boolean(pack.fileKey));
 export const activePacks = () => catalog.filter((pack) => pack.active);
 export const storefrontPacks = () =>
   activePacks().filter(
@@ -165,7 +152,20 @@ export const packById = (id: string) =>
 export const packBySlug = (slug: string) =>
   activePacks().find((pack) => pack.slug === slug);
 
-export function packPrice(pack: Pick<Pack, 'priceMinor' | 'currency'>) {
+export function packPrice(
+  pack: Pick<Pack, 'priceMinor' | 'priceMaxMinor' | 'currency'>,
+) {
+  if (pack.priceMaxMinor && pack.priceMaxMinor > pack.priceMinor) {
+    const wholeBounds =
+      pack.priceMinor % 100 === 0 && pack.priceMaxMinor % 100 === 0;
+    const fmt = new Intl.NumberFormat('en-GB', {
+      style: 'currency',
+      currency: pack.currency,
+      minimumFractionDigits: wholeBounds ? 0 : 2,
+      maximumFractionDigits: wholeBounds ? 0 : 2,
+    });
+    return `${fmt.format(pack.priceMinor / 100)} – ${fmt.format(pack.priceMaxMinor / 100)}`;
+  }
   return new Intl.NumberFormat('en-GB', {
     style: 'currency',
     currency: pack.currency,

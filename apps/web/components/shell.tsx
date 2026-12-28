@@ -30,7 +30,7 @@ const navigation = [
   { href: '/check', label: 'Quality Checker', icon: ScanSearch },
   { href: '/history', label: 'Video History', icon: History },
   { href: '/analytics', label: 'Analytics', icon: ChartNoAxesColumnIncreasing },
-  { href: '/packs', label: 'Forge Quality Packs', icon: Package },
+  { href: '/packs', label: 'Forge Packs', icon: Package },
   { href: '/subscription', label: 'Subscription', icon: ShieldCheck },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
@@ -260,7 +260,7 @@ export function Shell({
               onNavigate={navigate('/packs')}
               onClick={() => setMarketingMenuOpen(false)}
             >
-              Forge Quality Packs
+              Forge Packs
             </Link>
             <Link
               href="/faq"

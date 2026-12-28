@@ -5,13 +5,13 @@ import styles from './packs.module.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.forgequality.co.uk'),
-  title: 'Forge Quality Packs',
+  title: 'Forge Packs',
   description:
-    'Digital packs from Forge Quality. One-time purchase. No subscription.',
+    'Digital packs and bespoke Blender / editing services from Forge Quality.',
   openGraph: {
-    title: 'Forge Quality Packs',
+    title: 'Forge Packs',
     description:
-      'Digital packs from Forge Quality. One-time purchase. No subscription.',
+      'Digital packs and bespoke Blender / editing services from Forge Quality.',
     type: 'website',
   },
 };

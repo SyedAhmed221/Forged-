@@ -53,7 +53,7 @@ export default function Home() {
               variant="secondary"
               className="hero-cta-secondary"
             >
-              <Link href="/packs">Explore Quality Packs</Link>
+              <Link href="/packs">Explore Forge Packs</Link>
             </Button>
             <Button
               asChild

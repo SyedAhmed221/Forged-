@@ -102,6 +102,16 @@ export default async function PackDetail({ params }: Props) {
               <li key={item}>{item}</li>
             ))}
           </ul>
+          {pack.quoteQuestions && (
+            <>
+              <h2>What the Discord quote form asks</h2>
+              <ul>
+                {pack.quoteQuestions.map((question) => (
+                  <li key={question}>{question}</li>
+                ))}
+              </ul>
+            </>
+          )}
           {pack.supportDetails && (
             <>
               <h2>Premium: full 1-2-1 support</h2>
@@ -131,15 +141,19 @@ export default async function PackDetail({ params }: Props) {
               </nav>
             )}
             <h2>{packPrice(pack)}</h2>
-            <p>One-time purchase. No subscription.</p>
+            <p>
+              {pack.pricingMode === 'quote'
+                ? 'Bespoke quote — dependent on workload and time consumption. No subscription.'
+                : 'One-time purchase. No subscription.'}
+            </p>
             <p>
               Sold by Forged Quality.{' '}
               <a href={`mailto:${packSupport}`}>Contact support</a>
             </p>
             {pack.purchaseNotice && <p>{pack.purchaseNotice}</p>}
             <p>
-              {pack.fulfilment === 'service'
-                ? 'To order this service, open a ticket in our Discord server and let our team know you want to order We Quality Max Your Vid.'
+              {pack.pricingMode === 'quote'
+                ? 'To enquire about our Blender or editing work, join our Discord server and create a quote ticket. A project form will load asking specific questions about your project so we can give you an accurate quote.'
                 : `To purchase ${[pack.name, pack.packageLabel].filter(Boolean).join(' — ')}, open a ticket in our Discord server and our team will get you set up.`}
             </p>
             <div className={styles.discordPurchase}>
@@ -154,7 +168,9 @@ export default async function PackDetail({ params }: Props) {
                   rel="noopener noreferrer"
                 >
                   <DiscordIcon size={18} />
-                  Open a ticket on Discord
+                  {pack.pricingMode === 'quote'
+                    ? 'Open a quote ticket on Discord'
+                    : 'Open a ticket on Discord'}
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </a>
               </Button>

@@ -4,6 +4,7 @@ import { POST as promoPost } from '../apps/web/app/api/packs/promo/route';
 import {
   packAvailable,
   packById,
+  packPrice,
   storefrontPacks,
 } from '../apps/web/lib/packs/catalog';
 import { sendReceipt } from '../apps/web/lib/packs/delivery';
@@ -111,18 +112,6 @@ describe('Quality pack promo codes', () => {
     });
     expect(formatPackMoney(premiumPricing.finalMinor, premium.currency)).toBe(
       '£103.50',
-    );
-
-    const jago = packById('jago-full-quality-lifetime')!;
-    const jagoPricing = applyPackPromo(jago.priceMinor, promo);
-    expect(jagoPricing).toEqual({
-      originalMinor: 50000,
-      discountMinor: 5000,
-      finalMinor: 45000,
-      promo,
-    });
-    expect(formatPackMoney(jagoPricing.finalMinor, jago.currency)).toBe(
-      '£450.00',
     );
 
     expect(applyPackPromo(standard.priceMinor)).toEqual({
@@ -234,47 +223,35 @@ describe('Quality pack promo codes', () => {
     );
     expect(privateTestPromo.status).toBe(404);
 
-    const unavailablePack = await promoPost(
+    const quoteServicePromo = await promoPost(
       promoRequest({
-        productId: 'jago-full-quality-lifetime',
+        productId: 'blender-intro-edit',
         promoCode: 'siv',
       }),
     );
-    expect(unavailablePack.status).toBe(404);
-
-    const qualityMaxVidResponse = await promoPost(
-      promoRequest({
-        productId: 'quality-max-your-vid',
-        promoCode: 'siv',
-      }),
-    );
-    expect(qualityMaxVidResponse.status).toBe(200);
-    expect(await qualityMaxVidResponse.json()).toMatchObject({
-      code: 'siv',
-      percentOff: 10,
-      originalMinor: 3000,
-      discountMinor: 300,
-      finalMinor: 2700,
-      originalFormatted: '£30.00',
-      discountFormatted: '£3.00',
-      finalFormatted: '£27.00',
-    });
+    expect(quoteServicePromo.status).toBe(404);
   });
 
-  it('lists We Quality Max Your Vid (£30) as an available service and sends service receipts', async () => {
-    const service = packById('quality-max-your-vid');
+  it('lists Blender Intro / Edit (£80 – £300) as a bespoke quote service and removes retired packs', async () => {
+    expect(packById('jago-full-quality-lifetime')).toBeUndefined();
+    expect(packById('quality-max-your-vid')).toBeUndefined();
+
+    const service = packById('blender-intro-edit');
     expect(service).toMatchObject({
-      name: 'We Quality Max Your Vid',
-      priceMinor: 3000,
+      name: 'Blender Intro / Edit',
+      priceMinor: 8000,
+      priceMaxMinor: 30000,
       currency: 'GBP',
+      pricingMode: 'quote',
       fulfilment: 'service',
       images: [{ src: '/packs/forge-quality.png', alt: expect.any(String) }],
     });
-    expect(packAvailable(service!)).toBe(true);
-    expect(packAvailable(packById('jago-full-quality-lifetime')!)).toBe(false);
-    expect(storefrontPacks().map((p) => p.id)).toContain(
-      'quality-max-your-vid',
-    );
+    expect(packPrice(service!)).toBe('£80 – £300');
+    expect(packAvailable(service!)).toBe(false);
+    expect(storefrontPacks().map((p) => p.id)).toEqual([
+      'max-quality-standard',
+      'blender-intro-edit',
+    ]);
 
     vi.stubEnv('PACKS_APP_URL', 'https://www.forgequality.co.uk');
     vi.stubEnv('PACKS_RESEND_API_KEY', 're_test_key');
@@ -289,11 +266,11 @@ describe('Quality pack promo codes', () => {
           id: '4a32d8ca-93e2-4f48-83d9-64e8a1b73a14',
           paypal_order_id: '',
           capture_id: 'pi_service123',
-          product_id: 'quality-max-your-vid',
-          product_name: 'We Quality Max Your Vid',
+          product_id: 'blender-intro-edit',
+          product_name: 'Blender Intro / Edit',
           file_key: '',
           download_name: '',
-          price_minor: 2700,
+          price_minor: 15000,
           currency: 'GBP',
           buyer_email: 'buyer@example.com',
           status: 'paid',
@@ -306,8 +283,8 @@ describe('Quality pack promo codes', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const payload = JSON.parse(String(fetchMock.mock.calls[0][1].body));
       expect(payload.subject).toBe('Your Forge Quality order receipt');
-      expect(payload.text).toContain('We Quality Max Your Vid');
-      expect(payload.text).toContain('£27.00');
+      expect(payload.text).toContain('Blender Intro / Edit');
+      expect(payload.text).toContain('£150.00');
       expect(payload.text).toContain('jagofq@gmail.com');
       expect(payload.text).not.toContain('/packs/download#');
     } finally {

@@ -62,6 +62,10 @@
   display: grid;
   gap: 6px;
 }
+.quoteNote {
+  font-size: 13px;
+  color: var(--muted);
+}
 .cardAction {
   width: 100%;
   justify-content: center;

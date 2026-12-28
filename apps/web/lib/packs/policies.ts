@@ -13,11 +13,11 @@ export const packPolicies = {
       ],
       [
         'Your purchase',
-        'Standard costs GBP 74, Premium costs GBP 115, JAGO FULL QUALITY PACK (LIFETIME) costs GBP 500, and We Quality Max Your Vid costs GBP 30. Each is a one-time purchase, separate from any Forge subscription, arranged via a ticket in our Discord server. Standard and Premium include the same PC-only PDF method and its linked resources; Premium also includes the personal support described on its product page. We Quality Max Your Vid is a done-for-you video-processing service for one video clip per purchase.',
+        'Standard costs GBP 74, Premium costs GBP 115, and Blender Intro / Edit projects are quoted individually between GBP 80 and GBP 300 depending on workload and time consumption. Each is a one-time purchase or bespoke commission, separate from any Forge subscription, arranged via a ticket in our Discord server. Standard and Premium include the same PC-only PDF method and its linked resources; Premium also includes the personal support described on its product page.',
       ],
       [
         'Delivery and access',
-        'Once your purchase is confirmed in your Discord ticket, our team delivers your pack or processes your video clip directly through your ticket. For previous online checkout orders, your download link remains valid for up to 10 download requests over 30 days and can be resent via the Resend page.',
+        'Once your purchase or bespoke quote is confirmed in your Discord ticket, our team delivers your pack or custom Blender / edit project directly through your ticket. For previous online checkout orders, your download link remains valid for up to 10 download requests over 30 days and can be resent via the Resend page.',
       ],
       ['Using the pack', packLicence],
       [
